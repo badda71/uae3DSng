@@ -389,11 +389,11 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
   the built-in Kickstart replacement (`ersatz.cpp`), which can only boot a floppy in DF0, so with a hard disk game the CPU executes zeros (`Illegal instruction: 0000`, `exec: base ... version 0.0`, no
   `dos.library`, all display registers 0 = black screen) while the frame limiter still reports ~48 fps. `launch_game()` (menu_whdload.cpp) now checks first, before anything is prepared, that
   `kickstarts/<kickstarts_rom_names[kickstart]>` (the ROM of the Kickstart selected in the settings, see `default_prefs()` in main.cpp) or `kick.rom` exists (`whd_kickstart_present()`, tested on the PC;
-  an empty file does not count) and otherwise shows "Kickstart ROM kick31.rom not found. ... Copy the file to sdmc:/3ds/uae3DSng/kickstarts" and does not start. Games that are not WHDLoad games are unchanged.
+  an empty file does not count) and otherwise shows "Kickstart ROM kick31.rom not found. The Amiga cannot start the game without it. Copy it to sdmc:/3ds/uae3DSng/kickstarts" and does not start. Games that are not WHDLoad games are unchanged.
 * **A1200 setup for WHDLoad** (seen in a Citra log: A500 preset = Kickstart 1.3, 1 MB chip, no fast RAM, `kick13.rom` present, so the ROM check passed): the Amiga booted (`exec ... version 34.2`) but the
   game disk never appeared (no `WHDGame` in the DOS list, the `Validator` task running, WHDLoad never started) and nothing on the screen said why. Kickstart 1.x does not mount the hard disk image (see
   "Hard disks" above), and the only setup verified on hardware is A1200 / Kickstart 3.1. `launch_game()` therefore treats Kickstart 1.2/1.3 as "needs the A1200 setup": it first checks that the ROM of
-  Kickstart 3.1 (`kick31.rom` or `kick.rom`) exists (message "WHDLoad games need Kickstart 3.1. Kickstart ROM kick31.rom not found ...", nothing is changed then), and after the image and the settings of the
+  Kickstart 3.1 (`kick31.rom` or `kick.rom`) exists (message "WHDLoad games need Kickstart 3.1, but kick31.rom is missing. Copy it to sdmc:/3ds/uae3DSng/kickstarts", nothing is changed then), and after the image and the settings of the
   launch are prepared it sets `mainMenu_system = 1` and calls `setSystem()` (the same code as the A500/A1200 switch in the main menu: 2 MB chip, 4 MB fast, Kickstart 3.1, 68020, AGA, 14 MHz), logs it and
   shows "WHDLoad games need Kickstart 2.0 or newer, so the settings were switched to the A1200 setup". The main menu loads the new ROM on the reset that follows (`kickstart != oldkickstart`). Kickstart
   2.0 or newer (kick20/kick31/custom/AROS) is left as the user set it, nor is anything else of the settings touched (memory, speed). The switch stays: a floppy game started afterwards also runs with the
@@ -401,6 +401,8 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
 * **Menu spacing**: every line of text in the WHDLoad screens is two text lines apart from the next one (only a separator line may sit in between): the game list is drawn
   at lines 5, 7, 9, ... (12 rows), the help text of the empty list, the lines of the message / question boxes ("Installed ...", "Delete ...?") and the progress screens likewise;
   the WHDLoad row in Memory and Disk Options has one empty line before "Save Config for current HD".
+  Message boxes (`whd_box`) wrap their text themselves at 34 characters, so message texts carry no line breaks of their own inside a sentence (they left one-word lines like "3.1." or "to");
+  an explicit `\n` only separates two items, e.g. the game name from the text under it.
 
 ## Known gaps / risks
 

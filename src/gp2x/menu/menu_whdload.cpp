@@ -261,8 +261,13 @@ static int launch_game(const char *game)
     if (kick_needed >= 0 && kick_needed < 6 &&
         !whd_kickstart_present(WHD_KICKSTART_DIR, kickstarts_rom_names[kick_needed], "kick.rom")) {
         char msg[300];
-        snprintf(msg, sizeof(msg), "%sKickstart ROM %s not found.\nWithout it the Amiga cannot start the game.\nCopy the file to\n%s",
-                 need_a1200 ? "WHDLoad games need Kickstart 3.1.\n" : "", kickstarts_rom_names[kick_needed], WHD_KICKSTART_DIR);
+        /* no explicit line breaks: whd_box wraps the text itself */
+        if (need_a1200)
+            snprintf(msg, sizeof(msg), "WHDLoad games need Kickstart 3.1, but %s is missing. Copy it to %s",
+                     kickstarts_rom_names[kick_needed], WHD_KICKSTART_DIR);
+        else
+            snprintf(msg, sizeof(msg), "Kickstart ROM %s not found. The Amiga cannot start the game without it. Copy it to %s",
+                     kickstarts_rom_names[kick_needed], WHD_KICKSTART_DIR);
         log3ds("whdload: not starting '%s': Kickstart ROM %s/%s is missing", game, WHD_KICKSTART_DIR, kickstarts_rom_names[kick_needed]);
         whd_message_box("Cannot start", msg);
         return 0;
@@ -307,8 +312,8 @@ static int launch_game(const char *game)
         log3ds("whdload: Kickstart %s cannot mount the game disk, switched to the A1200 setup (Kickstart %s)",
                kickstarts_rom_names[old_kickstart], kickstarts_rom_names[kickstart]);
         whd_message_box("A1200 setup",
-                        "WHDLoad games need Kickstart 2.0\nor newer, so the settings were\nswitched to the A1200 setup:\n"
-                        "Kickstart 3.1, 2 MB chip,\n4 MB fast RAM, 68020, AGA.");
+                        "WHDLoad games need Kickstart 2.0 or newer. The settings were switched to the A1200 setup "
+                        "(Kickstart 3.1, 2 MB chip, 4 MB fast RAM, 68020, AGA).");
     }
     log3ds("whdload: starting '%s' (HD dir '%s', hard file 0 '%s', chip %d, slow %d, fast %d, kickstart %d)", game,
            uae4all_hard_dir, uae4all_hard_file0, mainMenu_chipMemory, mainMenu_slowMemory, mainMenu_fastMemory,
@@ -347,7 +352,7 @@ static int uninstall_game(const char *game)
             mounted = 1;
     if (mounted && emulating) {                     /* the emulator has the file open: deleting it under its feet is not safe */
         whd_message_box("Cannot delete",
-                        "This game is loaded in the running emulator.\nStart another game (or eject the hard disk and "
+                        "This game is loaded in the running emulator. Start another game (or eject the hard disk and "
                         "reset the emulator), then delete it.");
         return 0;
     }
