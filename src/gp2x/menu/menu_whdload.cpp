@@ -46,6 +46,8 @@ extern int quit_pressed_in_submenu;
 extern bool resetOnStartingApp;
 extern SDL_Surface *text_screen;
 extern int kickstart;
+extern int mainMenu_system;                  /* 0 = A500, 1 = A1200 preset (menu_main.cpp) */
+extern void setSystem();                    /* applies the preset: memory, Kickstart, CPU, chipset, speed */
 extern const char *text_str_memdisk_separator;
 
 #define LIST_ROWS 12                        /* visible entries; like in all menus, items are two text lines apart */
@@ -247,14 +249,21 @@ static int launch_game(const char *game)
     char err[200];
     whd_launch_info info;
 
-    /* The Amiga boots from the Kickstart ROM chosen in the settings. Without the file (or "kick.rom") the emulator runs its Kickstart
-       replacement, which cannot start a hard disk: the game would sit in front of a dead machine and a black screen. */
-    if (kickstart >= 0 && kickstart < 6 &&
-        !whd_kickstart_present(WHD_KICKSTART_DIR, kickstarts_rom_names[kickstart], "kick.rom")) {
+    /* WHDLoad games need the A1200 setup: the hard disk image is not mounted under Kickstart 1.2/1.3 (the A500 preset), so WHDLoad would
+       never start and the Amiga would just sit there. Such a setup is switched to the A1200 preset below (Kickstart 3.1) once everything
+       else is checked; any Kickstart from 2.0 on is left as the user set it. */
+    int need_a1200 = (kickstart >= 0 && kickstart < 2);
+    int kick_needed = need_a1200 ? 3 : kickstart;
+
+    /* The Amiga boots from the Kickstart ROM chosen in the settings (the one of the A1200 preset when that is switched to). Without the
+       file (or "kick.rom") the emulator runs its Kickstart replacement, which cannot start a hard disk: the game would sit in front of a
+       dead machine and a black screen. Nothing is changed in the settings before this is known to work. */
+    if (kick_needed >= 0 && kick_needed < 6 &&
+        !whd_kickstart_present(WHD_KICKSTART_DIR, kickstarts_rom_names[kick_needed], "kick.rom")) {
         char msg[300];
-        snprintf(msg, sizeof(msg), "Kickstart ROM %s not found.\nWithout it the Amiga cannot start the game.\nCopy the file to\n%s",
-                 kickstarts_rom_names[kickstart], WHD_KICKSTART_DIR);
-        log3ds("whdload: not starting '%s': Kickstart ROM %s/%s is missing", game, WHD_KICKSTART_DIR, kickstarts_rom_names[kickstart]);
+        snprintf(msg, sizeof(msg), "%sKickstart ROM %s not found.\nWithout it the Amiga cannot start the game.\nCopy the file to\n%s",
+                 need_a1200 ? "WHDLoad games need Kickstart 3.1.\n" : "", kickstarts_rom_names[kick_needed], WHD_KICKSTART_DIR);
+        log3ds("whdload: not starting '%s': Kickstart ROM %s/%s is missing", game, WHD_KICKSTART_DIR, kickstarts_rom_names[kick_needed]);
         whd_message_box("Cannot start", msg);
         return 0;
     }
@@ -291,6 +300,16 @@ static int launch_game(const char *game)
     mainMenu_bootHD = 1;                            /* Dir first, then the hard files: the folder boots, the image is "WHDGame:" */
     uae4all_image_file0[0] = uae4all_image_file1[0] = uae4all_image_file2[0] = uae4all_image_file3[0] = '\0';
     resetOnStartingApp = true;                      /* main menu: reset / start right after this menu closes */
+    if (need_a1200) {
+        int old_kickstart = kickstart;
+        mainMenu_system = 1;
+        setSystem();                                /* the main menu loads the new Kickstart ROM when it resets, kickstart != oldkickstart */
+        log3ds("whdload: Kickstart %s cannot mount the game disk, switched to the A1200 setup (Kickstart %s)",
+               kickstarts_rom_names[old_kickstart], kickstarts_rom_names[kickstart]);
+        whd_message_box("A1200 setup",
+                        "WHDLoad games need Kickstart 2.0\nor newer, so the settings were\nswitched to the A1200 setup:\n"
+                        "Kickstart 3.1, 2 MB chip,\n4 MB fast RAM, 68020, AGA.");
+    }
     log3ds("whdload: starting '%s' (HD dir '%s', hard file 0 '%s', chip %d, slow %d, fast %d, kickstart %d)", game,
            uae4all_hard_dir, uae4all_hard_file0, mainMenu_chipMemory, mainMenu_slowMemory, mainMenu_fastMemory,
            kickstart);

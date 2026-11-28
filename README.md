@@ -30,6 +30,8 @@ One big file is written at full speed and opened once. On the SD card, under `3d
   The Kickstart relocation tables WHDLoad needs for those ROMs (`kick34005.A500.RTB` and friends, © Bert Jahn like WHDLoad, see `romfs/whdload/WHDLoad-NOTICE.txt`)
   are built into the app (`romfs/whdload/Kickstarts`) and copied to `whdload/Devs/Kickstarts` when missing; a table of your own with another size replaces the built-in one.
   The Kickstart ROMs themselves are not included, you have to supply them.
+* WHDLoad games need the A1200 setup (Kickstart 3.1, 2 MB chip, 4 MB fast RAM, AGA): put `kick31.rom` into `kickstarts/`. Kickstart 1.2/1.3 (the A500 preset) does not mount the game disk, so when you start
+  a game with such a setup, the settings are switched to the A1200 setup automatically (and you are told). A Kickstart from 2.0 on is left as you set it.
 * A game lands in `whdload/<archive name>.hdf` (an OFS disk image, 2 MB + 3 % larger than the game so savegames fit) with a small `<archive name>.whd` next to it that
   names the `.slave`. Both files belong together; delete both to remove a game. The image is also a normal hard file: it can be opened with Amiga tools (volume `WHDGame`).
   Folders `whdload/<name>/` from the first version (games extracted into a folder) are no longer used: install the game again and delete the folder.
