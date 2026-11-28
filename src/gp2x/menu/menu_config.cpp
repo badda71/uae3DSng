@@ -1547,6 +1547,7 @@ void loadconfig(int general)
 #endif
 
     char path[300];
+    path[0] = '\0';      /* "general" is any int: for a value that none of the branches below handles, fopen("") just fails */
 
     if(general == 1) {
         snprintf(path, 300, "%s/conf/adfdir.conf", launchDir);
