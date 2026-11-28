@@ -112,6 +112,11 @@ int whd_uninstall(const char *root, const char *game, char *err, size_t err_size
 int whd_prepare_launch(const char *root, const char *game, const char *kick_dir, const char *extra_args,
                        whd_launch_info *info, char *err, size_t err_size);
 
+/* Is the Kickstart ROM the emulator boots with there? That is <kick_dir>/<rom_name>, or fallback (the emulator's "kick.rom" in the
+   working directory, may be NULL) when that file is missing. A missing ROM makes the emulator run its built-in Kickstart replacement, which
+   can only start a floppy: a game on a hard disk image ends in front of a dead machine (black screen). Returns 1 when a non-empty file is there. */
+int whd_kickstart_present(const char *kick_dir, const char *rom_name, const char *fallback);
+
 /* Pure helper, exposed for the tests: the game name for an archive path ("sdmc:/x/Game_v1.2.lha" -> "Game_v1.2") */
 void whd_game_name_from_archive(const char *archive_path, char *name, size_t name_size);
 

@@ -246,6 +246,18 @@ static int launch_game(const char *game)
 {
     char err[200];
     whd_launch_info info;
+
+    /* The Amiga boots from the Kickstart ROM chosen in the settings. Without the file (or "kick.rom") the emulator runs its Kickstart
+       replacement, which cannot start a hard disk: the game would sit in front of a dead machine and a black screen. */
+    if (kickstart >= 0 && kickstart < 6 &&
+        !whd_kickstart_present(WHD_KICKSTART_DIR, kickstarts_rom_names[kickstart], "kick.rom")) {
+        char msg[300];
+        snprintf(msg, sizeof(msg), "Kickstart ROM %s not found.\nWithout it the Amiga cannot start the game.\nCopy the file to\n%s",
+                 kickstarts_rom_names[kickstart], WHD_KICKSTART_DIR);
+        log3ds("whdload: not starting '%s': Kickstart ROM %s/%s is missing", game, WHD_KICKSTART_DIR, kickstarts_rom_names[kickstart]);
+        whd_message_box("Cannot start", msg);
+        return 0;
+    }
     if (!whd_prepare_launch(WHD_ROOT, game, WHD_KICKSTART_DIR, NULL, &info, err, sizeof(err))) {
         whd_message_box("Cannot start", err);
         return 0;

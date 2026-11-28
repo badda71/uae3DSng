@@ -1017,6 +1017,17 @@ static char *find_endcli(char *text)
 }
 
 /* AmigaDOS string in quotes: '*' is the escape character there */
+int whd_kickstart_present(const char *kick_dir, const char *rom_name, const char *fallback)
+{
+    if (kick_dir && rom_name && rom_name[0]) {
+        char path[MAX_PATH_LEN];
+        snprintf(path, sizeof(path), "%s/%s", kick_dir, rom_name);
+        if (file_size(path) > 0)
+            return 1;
+    }
+    return fallback && fallback[0] && file_size(fallback) > 0;
+}
+
 static void append_quoted(char *out, size_t size, const char *text)
 {
     size_t n = strlen(out);

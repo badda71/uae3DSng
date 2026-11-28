@@ -108,6 +108,23 @@ static void unit_tests(const std::string &work)
     CHECK(!whd_prepare_launch(root.c_str(), "NoInfo", nullptr, nullptr, nullptr, err, sizeof err) && strstr(err, "not found"));
     CHECK(!whd_prepare_launch(root.c_str(), "../x", nullptr, nullptr, nullptr, err, sizeof err));
     CHECK(!whd_prepare_launch(root.c_str(), "alpha", nullptr, nullptr, nullptr, err, sizeof err) && strstr(err, "WHDLoad is missing"));
+    /* Kickstart ROM of the boot: <kick_dir>/<name>, else the fallback file; empty files do not count */
+    {
+        std::string kd = root + "/kickcheck";
+        mkdir(kd.c_str(), 0777);
+        write_file(kd + "/kick31.rom", "rom");
+        write_file(kd + "/kick13.rom", "");
+        write_file(kd + "/fallback.rom", "rom");
+        CHECK(whd_kickstart_present(kd.c_str(), "kick31.rom", nullptr));
+        CHECK(!whd_kickstart_present(kd.c_str(), "kick20.rom", nullptr));                                  /* missing */
+        CHECK(!whd_kickstart_present(kd.c_str(), "kick13.rom", nullptr));                                  /* empty file */
+        CHECK(whd_kickstart_present(kd.c_str(), "kick20.rom", (kd + "/fallback.rom").c_str()));            /* fallback used */
+        CHECK(!whd_kickstart_present(kd.c_str(), "kick20.rom", (kd + "/nothing.rom").c_str()));
+        CHECK(whd_kickstart_present("/nonexistent-kick-dir", "kick31.rom", (kd + "/fallback.rom").c_str()));
+        CHECK(!whd_kickstart_present(nullptr, "kick31.rom", nullptr));
+        CHECK(!whd_kickstart_present(kd.c_str(), nullptr, nullptr));
+        CHECK(!whd_kickstart_present(kd.c_str(), "", ""));
+    }
     /* built-in WHDLoad (romfs on the 3DS): used when the SD card has none, never replaces a file that is there */
     write_file(root + "/Damaged.hdf", "img");
     write_file(root + "/Damaged.whd", "; nothing useful\n");                  /* a game whose launch fails after the WHDLoad check */

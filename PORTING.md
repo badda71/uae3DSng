@@ -385,6 +385,11 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
   like on the Switch; everything else is empty. Config file: for every controller and set two lines `custom<set>_L2_Ply<controller>=` and `custom<set>_R2_Ply<controller>=` at the very
   end of the file (after `vpan=`), so that older files, which have none of them, still load and keep the defaults (tested on the PC with a copy of the read/write code: round trip, file
   without the lines, truncated file). On an Old 3DS the two buttons do not exist (`hidKeysHeld()` never reports them); the menu lines are there anyway. **Not verified on hardware.**
+* **Missing Kickstart ROM** (seen in a Citra log: an SD card folder without `kick31.rom`): the emulator did not hang, the Amiga never booted. `load_kickstart()` fails, `reload_kickstart()` falls back to
+  the built-in Kickstart replacement (`ersatz.cpp`), which can only boot a floppy in DF0, so with a hard disk game the CPU executes zeros (`Illegal instruction: 0000`, `exec: base ... version 0.0`, no
+  `dos.library`, all display registers 0 = black screen) while the frame limiter still reports ~48 fps. `launch_game()` (menu_whdload.cpp) now checks first, before anything is prepared, that
+  `kickstarts/<kickstarts_rom_names[kickstart]>` (the ROM of the Kickstart selected in the settings, see `default_prefs()` in main.cpp) or `kick.rom` exists (`whd_kickstart_present()`, tested on the PC;
+  an empty file does not count) and otherwise shows "Kickstart ROM kick31.rom not found. ... Copy the file to sdmc:/3ds/uae3DSng/kickstarts" and does not start. Games that are not WHDLoad games are unchanged.
 * **Menu spacing**: every line of text in the WHDLoad screens is two text lines apart from the next one (only a separator line may sit in between): the game list is drawn
   at lines 5, 7, 9, ... (12 rows), the help text of the empty list, the lines of the message / question boxes ("Installed ...", "Delete ...?") and the progress screens likewise;
   the WHDLoad row in Memory and Disk Options has one empty line before "Save Config for current HD".
