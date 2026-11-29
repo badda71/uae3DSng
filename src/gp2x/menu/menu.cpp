@@ -387,6 +387,7 @@ else
 		update_window_color();
 }
 
+#ifdef __3DS__
 #ifdef DIAG3DS
 /* menu speed accounting (logged when the menu is left, see menu_log_stats) */
 static unsigned menu_st_n;
@@ -399,6 +400,7 @@ void menu_log_stats(void)
 			menu_st_n, menu_st_loop / menu_st_n, menu_st_loop_max, menu_st_compose / menu_st_n, menu_st_flip / menu_st_n);
 	menu_st_n = 0; menu_st_compose = menu_st_flip = menu_st_loop = menu_st_loop_max = menu_st_prev = 0;
 }
+#endif /* DIAG3DS */
 
 /* background + window + text layer -> screen */
 static void menu_compose(void)
