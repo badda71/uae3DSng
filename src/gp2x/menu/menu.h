@@ -3,26 +3,14 @@
 
 extern SDL_Surface *prSDLScreen;
 
-#define MENU_FILE_SPLASH DATA_PREFIX "gp2xsplash.bmp"
-#define MENU_FILE_BACKGROUND_0 DATA_PREFIX "background_static.bmp"
-#define MENU_FILE_BACKGROUND_1 DATA_PREFIX "background.bmp"
-#define MENU_FILE_WINDOW DATA_PREFIX "window.bmp"
-#define MENU_FILE_TEXT_0 DATA_PREFIX "text.bmp"
-#ifdef __3DS__
+#define MENU_FILE_WINDOW DATA_PREFIX "window.bmp"   /* 32x24 tile of the window background (romfs/data) */
 /* the menus use the 8x8 font of uae3DS (romfs:/8x8font.bmp, ASCII 32..127 in 16 x 6 glyphs): cells are 8 px wide, text rows are MENU_RH px apart */
 #define MENU_FILE_FONT8 "romfs:/8x8font.bmp"
 #define MENU_CW 8
 #define MENU_RH 6
 #define MENU_GRID_W (44 * MENU_CW)
-#else
-#define MENU_CW 7
-#define MENU_RH 7
-#define MENU_GRID_W 320
-#endif
 /* left edge of column 0 (the menus are laid out for a MENU_GRID_W wide area, centered on the text screen) */
 #define MENU_X0 ((text_screen->w - MENU_GRID_W) / 2)
-#define MENU_FILE_TEXT_1 DATA_PREFIX "text_wide.bmp"
-#define MENU_FILE_TEXT_2 DATA_PREFIX "text_original.bmp"
 #define MENU_DIR_DEFAULT "."
 
 void init_kickstart();

@@ -59,7 +59,8 @@ X=triangle(top), Y=square(left). In menus A=confirm, B=back (Nintendo layout; Vi
   (none / sharp-bilinear / bilinear / point) used for 3DS. `SDL_ttf.h` includes removed (nothing calls `TTF_*`).
 * `Makefile`: explicit source list (dirs `src src/3ds src/gp2x src/gp2x/menu src/menu src/m68k
   src/m68k/fame`) with `EXCLUDE_FILES`; defines mirror rsn8887's Switch CMake minus SDL2/64-bit.
-* `romfs/data/`: uae4all2 menu graphics (the pristine copy `upstream-data/` was removed in the release clean-up; it is in git history).
+* `romfs/data/`: `window.bmp` (the tile of the window pattern) and `colors.txt` (menu colours), the only files of uae4all2's menu graphics that the 3DS menu loads. The text fonts and
+  backgrounds of the other ports (`text*.bmp`, `background*.bmp`, 327 KB), the pristine copy `upstream-data/` and the code that loaded them were removed in the release clean-up (git history).
 
 ## Build
 
@@ -80,11 +81,11 @@ because `bannertool` and `makerom` are not in the image. Build outputs are uploa
 `<sys/mman.h>` does not exist in newlib (`menu_load.cpp`), and an unused `-DGCCCONSTFUNC="..."` define broke
 devkitPro's C rule through shell quoting (removed).
 
-Before CI existed (kept for reference; the host check is still useful for quick local syntax passes):
+Before CI existed (kept for reference; the helper `tools/hostcheck/` of the second item was a sandbox tool with host include paths hard-coded and was removed in the release clean-up, it is in git history):
 
 1. `make -n` against a stub devkitARM: the Makefile selects 52 C++ + 2 C files, excludes the intended
    ones, and passes the ARM11 flags and all defines. Real flags/rules of `3ds_rules` were not exercised.
-2. `tools/hostcheck/check.sh`: clang **syntax-only** pass, 32-bit target, against the **real libctru
+2. `tools/hostcheck/check.sh` (removed, see above): clang **syntax-only** pass, 32-bit target, against the **real libctru
    headers** (clone of `devkitPro/libctru`, HEAD 2026-11-14) and `UAE3DS_SDL` SDL 1.2 headers.
    All 52 C++ and 2 C files pass. Limits: glibc instead of newlib headers (stubbed where they differ),
    no `SDL_image/SDL_rotozoom` real headers (small stubs), no code generation, no linking.
@@ -211,7 +212,7 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   really different from 1 (tolerance 0.001). BILINEAR/POINT were removed from the 3DS shader list (a saved 2/3 becomes 1).
 * **Round 6 (menu look).** The menu font is black (the font bitmap's two palette entries are swapped at load, white is the colour key) on the light grey
   window pattern; the title is black on the frame. The frame/shadow colours are constant (`menu_win1_color`/`menu_win0_color` in `romfs/data/colors.txt`;
-  `update_window_color()`, which made them pulse, is not called any more). On the 3DS `text_screen` is a transparent *layer* (colour key magenta,
+  the code that made them pulse, `update_window_color()`, was removed in the release clean-up). On the 3DS `text_screen` is a transparent *layer* (colour key magenta,
   software surface): `text_draw_background()` clears it and forgets the window, the first `text_draw_window()` of a screen only records x/y/width/title,
   and `text_flip()` (-> `menu_compose()`) draws background, then the window with the height of the text that was written (`write_text*()`/bars call
   `text_force_extent()`), centered horizontally and vertically (dx/dy), then the layer at (dx, dy). A second `text_draw_window()` in the same screen (message
@@ -349,7 +350,7 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
   181 install as an image that the independent checker accepts with the right number of files, the 17 failures are the expected ones (corrupt by
   design, methods Lhasa lacks, nameless folder entries, MacBinary, the 4.7 GB file of `h2_huge.lzh` that cannot go into an image), every `gpl-2` inside is byte-identical (57 archives).
   (Until the folder install was removed, each of these archives was also extracted into a folder and compared file by file with the image: same files, same contents.)
-  The menu code passes `tools/hostcheck/check.sh`. **Not done:** running amitools itself on a sample image (it was not run here; `xdftool <image> info` / `fsck` on a PC would be a good extra check).
+  The menu code passed the host syntax check (a sandbox helper, since removed). **Not done:** running amitools itself on a sample image (it was not run here; `xdftool <image> info` / `fsck` on a PC would be a good extra check).
 * **Verified on hardware (user, New 3DS)**: CI build links, install takes seconds, the image is mounted as `WHDGame:`, a game loads and runs at 50 fps. **Not verified**: every Kickstart/chipset combination (Elvira 2 needed the relocation tables, see below).
 * **Built-in WHDLoad** (`romfs/whdload/WHDLoad`, fallback only): when `whdload/C/WHDLoad` is missing on the SD card, `whd_prepare_launch` copies it from the romfs; an existing file is never
   replaced (`whd_builtin_whdload`, tested on the PC). The file is WHDLoad 20.1 build 7190 (13.10.2026), `WHDLoad/C/WHDLoad` from the `WHDLoad_usr_small.lha` package that the maintainer supplied
@@ -406,7 +407,7 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
   both release variants as separate artifacts. In a release build `log3ds()`/`write_log()` and friends are macros that expand to nothing (arguments not evaluated), so there is no log file and no
   `stdout.log`. Kept in the release on purpose: the Guru Meditation banner and the runaway-CPU detection behind it (`crashdiag_frame()` reduced to "is exec sane, are illegal instructions flooding",
   `m68k_intrf.cpp`), because it is a user-visible feature (`DEBUG_CHANGES.md` C1). Bug reports need the diagnostics artifact. Checked on the PC only: all 82 sources pass the syntax check
-  (`tools/hostcheck/check.sh <file>` and `tools/hostcheck/check.sh <file> -DDIAG3DS`, the flag after the file name) and compile to host objects in both configurations, with no symbol unresolved in the release
+  (clang, 32-bit, the real libctru headers; once with and once without `-DDIAG3DS`) and compile to host objects in both configurations, with no symbol unresolved in the release
   set that is not unresolved in the diagnostics set (nothing dangling after the gating); not built with devkitARM yet (CI does that), not run on a device, speed difference not measured.
 * **Menu spacing**: every line of text in the WHDLoad screens is two text lines apart from the next one (only a separator line may sit in between): the game list is drawn
   at lines 5, 7, 9, ... (12 rows), the help text of the empty list, the lines of the message / question boxes ("Installed ...", "Delete ...?") and the progress screens likewise;

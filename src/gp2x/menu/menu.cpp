@@ -20,10 +20,6 @@
 #include "rpt.h"
 #endif
 
-#if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
-#include <SDL_gp2x.h>
-#endif
-
 #ifdef USE_SDL2
 #include "sdl2_to_sdl1.h"
 #endif
@@ -42,8 +38,6 @@ typedef struct private_hwdata {
 #endif //PRIVATE_HWDATA
 #endif
 
-extern int mainMenu_background;
-extern int mainMenu_font;
 extern int bReloadKickstart;
 
 #ifdef USE_GUICHAN
@@ -60,7 +54,7 @@ SDL_Surface *current_screenshot = NULL;
 #else
 #define VIDEO_FLAGS VIDEO_FLAGS_INIT | SDL_DOUBLEBUF
 #endif
-SDL_Surface *text_screen=NULL, *text_image_0, *text_image_1, *text_image_2, *text_background_0, *text_background_1, *text_window_background, *window_screen;
+SDL_Surface *text_screen=NULL, *text_image_0, *text_background_0, *window_screen;
 
 static Uint32 menu_inv_color=0, menu_win0_color=0, menu_win1_color=0;
 static Uint32 menu_barra0_color=0, menu_barra1_color=0;
@@ -87,7 +81,6 @@ static void window_draw(int x, int y, int w, int ih, const char *title, int dx, 
 void write_text_pos(int x, int y, const char * str);
 void write_num(int x, int y, int v);
 int menu_msg_pos=330;
-int menu_moving=1;
 Uint32 menu_msg_time=0x12345678;
 int skipintro=1;
 int kickstart_warning=0;
@@ -289,47 +282,10 @@ void menu_unraise(void)
 #endif
 }
 
-static void update_window_color(void)
-{
-	static int cambio=0;
-	static int spin=0;
-
-	Uint8 r,g,b;
-	int cambio2=cambio>>3;
-	SDL_GetRGB(menu_win0_color_base,text_screen->format,&r,&g,&b);
-	if (((int)r)-cambio2>0) r-=cambio2;
-	else r=0;
-	if (((int)g)-cambio2>0) g-=cambio2;
-	else g=0;
-	if (((int)b)-cambio2>0) b-=cambio2;
-	else b=0;
-	menu_win0_color=SDL_MapRGB(text_screen->format,r,g,b);
-	SDL_GetRGB(menu_win1_color_base,text_screen->format,&r,&g,&b);
-	if (((int)r)-cambio>0) r-=cambio;
-	else r=0;
-	if (((int)g)-cambio>0) g-=cambio;
-	else g=0;
-	if (((int)b)-cambio>0) b-=cambio;
-	else b=0;
-	menu_win1_color=SDL_MapRGB(text_screen->format,r,g,b);
-	if (spin)
-	{
-		if (cambio<=0) spin=0;
-		else cambio-=2;
-
-	}
-	else
-	{
-		if (cambio>=24) spin=1;
-		else cambio+=2;
-	}
-}
-
 void text_draw_background()
 {
-#ifdef __3DS__
 	/* a new menu screen: empty text layer, no window yet. The background (romfs:/bg_top.png of uae3DS, 400x240) is drawn by
-	 * text_flip(); the window colours are constant (no update_window_color()). */
+	 * text_flip(); the window colours are constant. */
 	if (text_screen == menu_layer && text_screen != NULL) {
 		SDL_SetClipRect(text_screen, NULL);
 		SDL_FillRect(text_screen, NULL, layer_key);
@@ -337,54 +293,6 @@ void text_draw_background()
 		win_ext_bottom = 0;
 		fit_x0 = fit_x1 = 0;
 	}
-	return;
-#endif
-	static int pos_x=12345678;
-	static int pos_y=12345678;
-	SDL_Rect r;
-	int i,j;
-	SDL_Surface *text_background;
-
-if (mainMenu_background==0)
-{
-	text_background = text_background_0;
-	r.x=0;
-	r.y=0;
-	r.w=text_background->w;
-	r.h=text_background->h;
-	SDL_BlitSurface(text_background,NULL,text_screen,&r);
-}
-else
-{
-	text_background = text_background_1;
-	int w=(text_screen->w+text_background->w-1);
-	int h=(text_screen->h+text_background->h-1);
-	if (menu_moving)
-	{
-		if (pos_x>=0) 
-			pos_x=-640;
-		else
-			pos_x++;
-		if (pos_y>=0)
-			pos_y=-480;
-		else
-			pos_y++;
-	}
-
-	for(i=pos_x;i<w;i+=text_background->w)
-		for(j=pos_y;j<h;j+=text_background->h)
-		{
-			r.x=i;
-			r.y=j;
-			r.w=text_background->w;
-			r.h=text_background->h;
-			if (r.x + r.w > 0 || r.y + r.h > 0) {
-				SDL_BlitSurface(text_background,NULL,text_screen,&r);
-			}
-		}
-};
-	if (menu_moving)
-		update_window_color();
 }
 
 #ifdef __3DS__
@@ -477,48 +385,6 @@ void text_flip(void)
 	menu_compose();
 	menu_present(t0, MENU_CLOCK());
 }
-#else
-void text_flip_with_image(SDL_Surface *img, int x, int y)
-{
-#if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
-	SDL_Delay(10);
-#endif
-	SDL_Rect dst;
-	dst.x = 0;
-	dst.y = 0;
-	dst.w = MENU_ZOOM * text_screen->w;
-	dst.h = MENU_ZOOM * text_screen->h;
-#if MENU_ZOOM == 1
-	SDL_BlitSurface(text_screen,NULL,prSDLScreen,NULL);
-#else
-	SDL_SoftStretch(text_screen,NULL,prSDLScreen,&dst);
-#endif
-	dst.x = x;
-	dst.y = y;
-	dst.w = img->w;
-	dst.h = img->h;
-	SDL_BlitSurface(img, NULL, prSDLScreen, &dst);
-	SDL_Flip(prSDLScreen);
-}
-
-void text_flip(void)
-{
-#if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
-	SDL_Delay(10);
-#endif
-#if MENU_ZOOM == 1
-	SDL_BlitSurface(text_screen,NULL,prSDLScreen,NULL);
-#else
-	SDL_Rect dst;
-	dst.x = 0;
-	dst.y = 0;
-	dst.w = MENU_ZOOM * text_screen->w;
-	dst.h = MENU_ZOOM * text_screen->h;
-	SDL_SoftStretch(text_screen,NULL,prSDLScreen,&dst);
-#endif
-	SDL_Flip(prSDLScreen);
-}
-
 #endif
 
 void init_kickstart()
@@ -666,7 +532,6 @@ void init_text(int splash)
 #endif
 		window_screen=SDL_CreateRGBSurface(prSDLScreen->flags,prSDLScreen->w/MENU_ZOOM,prSDLScreen->h/MENU_ZOOM,prSDLScreen->format->BitsPerPixel,prSDLScreen->format->Rmask,prSDLScreen->format->Gmask,prSDLScreen->format->Bmask,prSDLScreen->format->Amask);
 
-#ifdef __3DS__
 		tmp=SDL_LoadBMP(MENU_FILE_FONT8);
 		if (text_screen==NULL || tmp==NULL)
 			exit(-1);
@@ -679,58 +544,7 @@ void init_text(int splash)
 		if (text_image_0==NULL)
 			exit(-2);
 		SDL_SetColorKey(text_image_0,(SDL_SRCCOLORKEY | SDL_RLEACCEL),SDL_MapRGB(text_image_0 -> format, 255, 255, 255));
-		text_image_1 = NULL;
-		text_image_2 = NULL;
-#else
-		tmp=SDL_LoadBMP(MENU_FILE_TEXT_0);
-		if (text_screen==NULL || tmp==NULL)
-			exit(-1);
-		text_image_0=SDL_DisplayFormat(tmp);
-		SDL_FreeSurface(tmp);
-		if (text_image_0==NULL)
-			exit(-2);
-#ifdef USE_SDL2
-		SDL_SetColorKey(text_image_0,SDL_TRUE,SDL_MapRGB(text_image_0 -> format, 0, 0, 0));
-		SDL_SetSurfaceRLE(text_image_0, 1);
-#else
-		SDL_SetColorKey(text_image_0,(SDL_SRCCOLORKEY | SDL_RLEACCEL),SDL_MapRGB(text_image_0 -> format, 0, 0, 0));
-#endif
 
-		tmp=SDL_LoadBMP(MENU_FILE_TEXT_1);
-		if (tmp==NULL)
-			text_image_1 = NULL;
-		else {
-			text_image_1=SDL_DisplayFormat(tmp);
-			SDL_FreeSurface(tmp);
-			if (text_image_1==NULL)
-				exit(-2);
-#ifdef USE_SDL2
-			SDL_SetColorKey(text_image_1,SDL_TRUE,SDL_MapRGB(text_image_1 -> format, 0, 0, 0));
-			SDL_SetSurfaceRLE(text_image_1, 1);
-#else
-			SDL_SetColorKey(text_image_1,(SDL_SRCCOLORKEY | SDL_RLEACCEL),SDL_MapRGB(text_image_1 -> format, 0, 0, 0));
-#endif
-		}
-
-		tmp=SDL_LoadBMP(MENU_FILE_TEXT_2);
-		if (tmp==NULL)
-			text_image_2 = NULL;
-		else {
-			text_image_2=SDL_DisplayFormat(tmp);
-			SDL_FreeSurface(tmp);
-			if (text_image_2==NULL)
-				exit(-2);
-#ifdef USE_SDL2
-			SDL_SetColorKey(text_image_2,SDL_TRUE,SDL_MapRGB(text_image_2 -> format, 0, 0, 0));
-			SDL_SetSurfaceRLE(text_image_2, 1);
-#else
-			SDL_SetColorKey(text_image_2,(SDL_SRCCOLORKEY | SDL_RLEACCEL),SDL_MapRGB(text_image_2 -> format, 0, 0, 0));
-#endif
-		}
-
-#endif
-
-#ifdef __3DS__
 		tmp=IMG_Load("romfs:/bg_top.png");
 		if (tmp==NULL)
 			exit(-3);
@@ -738,24 +552,6 @@ void init_text(int splash)
 		SDL_FreeSurface(tmp);
 		if (text_background_0==NULL)
 			exit(-3);
-		text_background_1=NULL;
-#else
-		tmp=SDL_LoadBMP(MENU_FILE_BACKGROUND_0);
-		if (tmp==NULL)
-			exit(-3);
-		text_background_0=SDL_DisplayFormat(tmp);
-		SDL_FreeSurface(tmp);
-		if (text_background_0==NULL)
-			exit(-3);
-
-		tmp=SDL_LoadBMP(MENU_FILE_BACKGROUND_1);
-		if (tmp==NULL)
-			exit(-3);
-		text_background_1=SDL_DisplayFormat(tmp);
-		SDL_FreeSurface(tmp);
-		if (text_background_1==NULL)
-			exit(-3);
-#endif
 
 		tmp=SDL_LoadBMP(MENU_FILE_WINDOW);
 		if (tmp==NULL)
@@ -776,80 +572,21 @@ void init_text(int splash)
 		SDL_FreeSurface(tmp);
 	}
 	if (splash)
-	{
-		SDL_Surface *sur;
-		SDL_Rect r;
-		int i,j;
-
 		obten_colores();
-#if !defined(__SWITCH__) && !defined(__PSP2__) && !defined(__3DS__)
-		if (skipintro)
-#endif
-			goto skipintro;
-		tmp=SDL_LoadBMP(MENU_FILE_SPLASH);
-		if (tmp==NULL)
-			exit(-6);
-		sur = SDL_DisplayFormat(tmp);
-		SDL_FreeSurface(tmp);
-		r.x=(text_screen->w - sur->w)/2;
-		r.y=(text_screen->h - sur->h)/2;
-		r.h=sur->w;
-		r.w=sur->h;
-		SDL_FillRect(text_screen,NULL,0xFFFFFFFF);
-		for (i=128;i>-8;i-=8)
-		{
-			SDL_Delay(50);
-			SDL_FillRect(text_screen,NULL,0xFFFFFFFF);
-			SDL_BlitSurface(sur,NULL,text_screen,&r);
-			fade16(text_screen,i);
-			text_flip();
-		}
-		SDL_Delay(3000);
-		for(i=0;i<128;i+=16)
-		{
-			SDL_Delay(50);
-			SDL_FillRect(text_screen,NULL,0xFFFFFFFF);
-			SDL_BlitSurface(sur,NULL,text_screen,&r);
-			fade16(text_screen,i);
-			text_flip();
-		}
-		for(i=128;i>-8;i-=8)
-		{
-			SDL_Delay(50);
-			text_draw_background();
-			fade16(text_screen,i);
-			text_flip();
-		}
-		SDL_FreeSurface(sur);
-	}
 	else
 	{
-#if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
-		SDL_FillRect(text_screen,NULL,0xFFFFFFFF);
-#endif
 		text_flip();
 		uae4all_resume_music();
 	}
-skipintro:
 	menu_msg_time=SDL_GetTicks();
 }
 
 void quit_text(void)
 {
 	SDL_FreeSurface(text_image_0);
-	if (text_image_1)
-		SDL_FreeSurface(text_image_1);
-	if (text_image_2)
-		SDL_FreeSurface(text_image_2);
 	text_image_0 = NULL;
-	text_image_1 = NULL;
-	text_image_2 = NULL;
 	SDL_FreeSurface(text_background_0);
-	if (text_background_1) SDL_FreeSurface(text_background_1);
 	text_background_0 = NULL;
-	text_background_1 = NULL;
-	SDL_FreeSurface(text_window_background);
-	text_window_background = NULL;
 	SDL_FreeSurface(text_screen);
 	text_screen = NULL;
 	SDL_FreeSurface(window_screen);
@@ -908,86 +645,6 @@ void write_text_pos(int x, int y, const char * str)
 		dest.y = y;
 		SDL_BlitSurface(text_image_0, &src, text_screen, &dest);
 	}
-}
-#else
-void write_text_pos(int x, int y, const char * str)
-{
-	int i, c;
-	SDL_Rect src, dest;
-	SDL_Surface *text_image;
-
-	for (i = 0; i < strlen(str); i++)
-    {
-      c = -1;
-
-
-      if (str[i] >= '0' && str[i] <= '9')
-		c = str[i] - '0';
-      else if (str[i] >= 'A' && str[i] <= 'Z')
-		c = str[i] - 'A' + 10;
-      else if (str[i] >= 'a' && str[i] <= 'z')
-		c = str[i] - 'a' + 36;
-      else if (str[i] == '#')
-		c = 62;
-      else if (str[i] == '=')
-		c = 63;
-      else if (str[i] == '.')
-		c = 64;
-      else if (str[i] == '_')
-		c = -2;
-      else if (str[i] == '-')
-		c = -3;
-      else if (str[i] == '(')
-		c = 65;
-      else if (str[i] == ')')
-		c = 66;
-
-		if (c >= 0)
-		{
-		  src.x = c * 7;
-		  src.y = 0;
-		  src.w = 7;
-		  src.h = 8;
-
-		  dest.x = x + i * 7;
-		  dest.y = y; //10;
-		  dest.w = 7;
-		  dest.h = 8;
-		  switch (mainMenu_font) {
-			  case 0:
-			  	text_image = text_image_0;
-				break;
-			  case 1:
-			  	text_image = text_image_1;
-				break;
-			  case 2:
-			  	text_image = text_image_2;
-				break;
-			  default:
-			  	text_image = text_image_0;
-		  }
-		  if (text_image == NULL) {
-			  text_image = text_image_0;
-		  }
-		  SDL_BlitSurface(text_image, &src,
-				  text_screen, &dest);
-		}
-		else if (c == -2 || c == -3)
-		{
-		  dest.x = x + i * 7;
-
-		  if (c == -2)
-			dest.y = y /*10*/ + 7;
-		  else if (c == -3)
-			dest.y = y /*10*/ + 3;
-		  dest.w = 7;
-		  dest.h = 1;
-
-		  SDL_FillRect(text_screen, &dest, menu_barra0_color);
-		}
-		if (i>60)
-			break;
-    }
 }
 #endif
 

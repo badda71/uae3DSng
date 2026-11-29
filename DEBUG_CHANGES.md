@@ -61,9 +61,13 @@ grep -rn "crashdiag\|alloctrace\|dt (\|DISK_dump_state\|autoconf_dump_traphist\|
 grep -rn "famec_SetWriteHandlers" src
 ```
 
-Host check of both configurations (the flag goes after the file name): `tools/hostcheck/check.sh <file>` and `tools/hostcheck/check.sh <file> -DDIAG3DS`.
+Checking the gating: a compile cannot tell whether real code ended up inside a `DIAG3DS` block (the release then builds and links, but behaves differently; this happened once with the 3DS menu drawing in `menu.cpp`,
+fixed in `38bc41a`). What does tell it: for every file whose conditionals were touched, preprocess the version before the change and the version after it with the defines of the Makefile and
+`clang -E -fdirectives-only` (it resolves `#if`/`#ifdef` but leaves macros alone), keep only the lines of the file itself and diff the two outputs. Release build against the old code: only diagnostics
+may be missing. Diagnostics build (`-DDIAG3DS`) against the old code: nothing but the wrapper macros (`MENU_CLOCK()`, `SND_STAT()`) may differ.
 
 ## Change log of this file
 
 * 2026-11-25: file created; lists everything up to commit `5638344` (snapshot v2 with the disk event ring).
 * 2026-11-25: snapshot v3: DOS device list walk with cycle detection, pending DOS packets of the handlers, BCPL frame strings, exception log (`crashdiag_exception`, hook in `famec.cpp`).
+* 2026-11-29: release clean-up: `DIAG3DS` gating audited per file (see "Checking the gating" above); the 3DS menu drawing had wrongly been put under `DIAG3DS` and was fixed in `38bc41a`.
