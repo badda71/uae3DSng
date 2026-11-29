@@ -5,7 +5,7 @@ platform layer of **uae3DS** (`badda71/uae3DS`: SDL 1.2 fork for 3DS, bottom-scr
 
 > **Status: runs on a New 3DS (tested on hardware).** Boots to Kickstart, runs games from ADF at a steady
 > 50 fps (including while loading), sound works (direct DSP output), menus and quit work. Not done yet:
-> bottom-screen UI/keyboard (`uae3ds.cpp`, `uibottom.cpp`, `autofire.cpp` are excluded from the build), Old 3DS
+> bottom-screen UI/keyboard (`uae3ds.cpp` and `autofire.cpp` of uae3DS were removed in the release clean-up, see git history), Old 3DS
 > testing, real 3DS-specific menus, CIA/icon. Details of what was found on hardware are in the sections below
 > and under [Verification](#verification).
 
@@ -27,7 +27,7 @@ platform layer of **uae3DS** (`badda71/uae3DS`: SDL 1.2 fork for 3DS, bottom-scr
   `UAE3DS_SDL` fork one-to-one. `UAE3DS_SDL` is reused unchanged, as a sublibrary like in uae3DS.
 * The core (FAME 68k core in C, custom chips, AGA/OCS/ECS, 68020, HDF, WHDLoad) is untouched. NEON
   (`USE_ARMNEON`, `USE_ARMV7`) stays undefined; the ARM11 has no NEON. `neon_helper.s` and the
-  NetBSD `memcpy.s`/`memset.s` are not built (newlib's versions are used).
+  NetBSD `memcpy.s`/`memset.s` were not built (newlib's versions are used) and have been removed.
 
 ## Layers added for 3DS (`src/3ds`)
 
@@ -59,7 +59,7 @@ X=triangle(top), Y=square(left). In menus A=confirm, B=back (Nintendo layout; Vi
   (none / sharp-bilinear / bilinear / point) used for 3DS. `SDL_ttf.h` includes removed (nothing calls `TTF_*`).
 * `Makefile`: explicit source list (dirs `src src/3ds src/gp2x src/gp2x/menu src/menu src/m68k
   src/m68k/fame`) with `EXCLUDE_FILES`; defines mirror rsn8887's Switch CMake minus SDL2/64-bit.
-* `romfs/data/`: uae4all2 menu graphics (`upstream-data/` is the pristine copy, minus the removed vkbd bitmaps).
+* `romfs/data/`: uae4all2 menu graphics (the pristine copy `upstream-data/` was removed in the release clean-up; it is in git history).
 
 ## Build
 
@@ -91,7 +91,7 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
 
 ## Audio, timing, shutdown (found on hardware)
 
-* **Audio** (`src/3ds/sound3ds.cpp`, replaces `sound_sdl_new.cpp` on 3DS): upstream paces the emulator by
+* **Audio** (`src/3ds/sound3ds.cpp`, replaces upstream's `sound_sdl_new.cpp`, which was removed): upstream paces the emulator by
   blocking it on a semaphore until the SDL audio callback consumed a buffer. On 3DS the SDL audio thread never
   reached the callback (log: `callbacks=0` while the DSP's frame callback kept running), so the emulator
   froze after Reset and Quit hung joining that thread. The 3DS build now drives the DSP (ndsp) directly:
@@ -407,17 +407,16 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
 ## Known gaps / risks
 
 1. **245 platform-conditional lines are unaudited** (`grep -rnE "__PSP2__|__SWITCH__|USE_SDL2"`,
-   mostly `gp2x/menu/*`, `od-joy.cpp`, `gui.cpp`, `sdlgfx.cpp`, `sound_sdl_new.cpp`). Their 3DS branch is
+   mostly `gp2x/menu/*`, `od-joy.cpp`, `gui.cpp`, `sdlgfx.cpp`). Their 3DS branch is
    the generic/Linux `#else`, which compiles but may be wrong (e.g. file-browser start paths, Switch-only
-   sound buffer macro in `audio.cpp`/`sound_sdl_new.cpp`, `mainMenu_swapAB`).
+   sound buffer macro in `audio.cpp`, `mainMenu_swapAB`).
 2. **Memory**: uae4all2 allocates chip/slow/fast RAM and several tables with `malloc`. Check that the
    defaults fit libctru's malloc heap on Old 3DS (the 64 MB application region is shared with the
    linear heap that the SDL driver uses for textures). uae3DS builds with `SYSTEM_MODE_EXT 124MB` for
    New 3DS; the same is configured in this Makefile. I have not measured anything.
 3. **Speed**: the FAME core is C; AGA and 68020 will not be playable on Old 3DS (268 MHz), and likely
    marginal on New 3DS. Consider hiding/blocking those options on Old 3DS (`osIsNew3DS()`).
-4. **Bottom screen is not ported yet.** `uae3ds.cpp`, `uibottom.cpp`, `autofire.cpp` are in the tree but
-   in `EXCLUDE_FILES`. (The interim top-screen virtual keyboard `vkbd` was removed in round 5.) Dependencies of the uae3DS code that must be provided/adapted:
+4. **Bottom screen is not ported yet.** `uae3ds.cpp` and `autofire.cpp` (uae3DS) were removed from the tree in the release clean-up (git history has them). (The interim top-screen virtual keyboard `vkbd` was removed in round 5.) Dependencies of the uae3DS code that must be provided/adapted:
    * from uae3DS's own menu: `text_messagebox`/`MB_*`, `sdl_3dsbuttons buttons3ds[]`, `show_message(_str)`,
      `write_text_full`/`FONT_*`/`ALIGN_*`/`menu_text_color`, `storeConfig`, `nowSuperThrottle`,
      `mainMenu_{max_tap_time,click_time,single_tap_timeout,max_double_tap_time,locked_drag_timeout,
@@ -431,7 +430,7 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
      The temporary "ignore all mouse events" guard in `sdlgfx.cpp` has to be replaced by
      `uib_handle_event()` + handling of `which == 1` events.
 5. Not ported from uae3DS: key-mapping layer, super-throttle, status line, CIA self-update, curl/QR
-   download, df-selection menu. (`3ds_cia`, `http`, `update`, `qr-scanner`, `quirc` are imported, unused.)
+   download, df-selection menu. (`3ds_cia`, `http`, `update`, `qr-scanner`, `quirc` were imported but never built; removed in the release clean-up, git history has them.)
 6. Display scaling (`video3ds.cpp`) and the filter options are approximations; the menu screen
    (`init_text`) shares the same shim.
 

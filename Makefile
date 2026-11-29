@@ -33,8 +33,7 @@ include $(DEVKITARM)/3ds_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	uae3DSng
 BUILD		:=	build
-# Explicit directory list (not `find`): src/ contains files that must NOT be built for 3DS
-# (NEON asm, Guichan GUI, OSS sound, 68k JIT stub, ...). See EXCLUDE_FILES below.
+# Explicit directory list (not `find`): every .c/.cpp/.s in these directories is built, except EXCLUDE_FILES below.
 SOURCES		:=	src src/3ds src/3ds/lhasa src/gp2x src/gp2x/menu src/menu src/m68k src/m68k/fame
 DATA		:=	data
 META		:=	meta
@@ -120,7 +119,6 @@ LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 SUBLIBS		:=  UAE3DS_SDL
 
-# curl/mbedtls (update checker) and quirc (QR scanner) are not built yet -> see EXCLUDE_FILES
 # SDL_gfx: rotozoom for savestate thumbnails (menu_savestates.cpp); SDL_image: PNG/JPG loading
 LIBS		:=	-lSDL_image -lSDL_gfx -lpng -ljpeg -lz -lcitro3d -lctru -lm
 
@@ -186,12 +184,9 @@ CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 PICAFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.v.pica)))
-# files in the source dirs that must not be compiled/assembled for 3DS
-EXCLUDE_FILES	:=	compiler.cpp filesys_bootrom.cpp fsusage_win32.cpp sound.cpp sound_gp2x.cpp sound_sdl_new.cpp \
-			homedir.cpp neon_helper.s memcpy.s memset.s \
-			http.cpp update.cpp qr-scanner.cpp 3ds_cia.cpp \
-			uae3ds.cpp autofire.cpp \
-			lh_new_decoder.c bit_stream_reader.c tree_decode.c pma_common.c
+# files in the source dirs that must not be compiled on their own: they are #included by another file
+# (filesys_bootrom.cpp by filesys.cpp; the lhasa ones by lh1/lh5/lh7/pm decoders, see src/3ds/lhasa/README-3DS.txt)
+EXCLUDE_FILES	:=	filesys_bootrom.cpp lh_new_decoder.c bit_stream_reader.c tree_decode.c pma_common.c
 CFILES		:=	$(filter-out $(EXCLUDE_FILES),$(CFILES))
 CPPFILES	:=	$(filter-out $(EXCLUDE_FILES),$(CPPFILES))
 SFILES		:=	$(filter-out $(EXCLUDE_FILES),$(SFILES))

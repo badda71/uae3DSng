@@ -1,1 +1,0 @@
-# Addresses from a 3DS crash dump (PC, LR, ...), one hex address per line; CI resolves them into the build log (crashlookup.log).
