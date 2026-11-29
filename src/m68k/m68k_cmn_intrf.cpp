@@ -160,6 +160,7 @@ void m68k_go (int may_quit)
 			write_log("m68k_go: reset_all_systems\n");
 #ifdef __3DS__
 			{ extern void crashdiag_reset (void); crashdiag_reset (); }
+#ifdef DIAG3DS
 			{ extern int mainMenu_CPU_speed;
 			extern char uae4all_image_file0[256], uae4all_image_file1[256];
 			/* cpu_level is the model of this run (the core is switched to it right after this line); "core was" is the model of the previous run */
@@ -167,6 +168,7 @@ void m68k_go (int may_quit)
 				  prefs_bogomem_size / 1024, (unsigned) (changed_prefs.fastmem_size / 1024), (int) changed_prefs.cpu_level, prefs_cpu_model,
 				  (unsigned) changed_prefs.chipset_mask, 7 << mainMenu_CPU_speed, mainMenu_CPU_speed);
 			write_log("config: DF0 '%s'  DF1 '%s'\n", uae4all_image_file0, uae4all_image_file1); }
+#endif
 #endif
 			reset_all_systems ();
 			customreset ();

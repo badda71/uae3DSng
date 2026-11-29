@@ -142,7 +142,7 @@ typedef struct {
 
 static drive floppy[4];
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 /* The last disk events (track decodes, head steps, motor, DMA start/finish/stop), written to the log by DISK_dump_state(): a
  * loader that fails on the 3DS can be compared with what the same loader does on the real hardware. */
 extern unsigned crashdiag_frame_count (void);
@@ -346,7 +346,7 @@ static int drive_insert (drive *drv, int dnum, const char *fname)
 	size = zfile_ftell (drv->diskfile);
 	zfile_fseek (drv->diskfile, 0, SEEK_SET);
     }
-#ifdef __3DS__
+#ifdef DIAG3DS
     write_log ("disk: DF%d '%s' inserted, %d bytes%s\n", dnum, fname, size, drv->wrprot ? ", write-protected" : "");
 #endif
 
@@ -444,7 +444,7 @@ static void drive_step (drive * drv)
 #ifdef DEBUG_DISK
     write_log ("track %d\n", drv->cyl);
 #endif
-#ifdef __3DS__
+#ifdef DIAG3DS
     dt_steps++;
     dt ('P', drv->cyl, direction ? 1 : 0, 0);
 #endif
@@ -480,7 +480,7 @@ static void drive_motor (drive * drv, int off)
     if (!drv->motoroff && off) {
 	drv->drive_id_scnt = 0; /* Reset id shift reg counter */
     }
-#ifdef __3DS__
+#ifdef DIAG3DS
     if (drv->motoroff != off)
 	dt ('M', off ? 0 : 1, (unsigned) (drv - floppy), 0);
 #endif
@@ -491,17 +491,19 @@ static void drive_motor (drive * drv, int off)
     }
 }
 
+#ifdef DIAG3DS
 unsigned long disk_io_us = 0;      /* time spent reading disk images (reported in the 3DS speed log) */
 unsigned disk_io_calls = 0;
+#endif
 
 static void read_floppy_data (struct zfile *diskfile, trackid *ti, int offset, unsigned char *dst, int len)
 {
-#ifdef __3DS__
+#ifdef DIAG3DS
     unsigned long t0 = read_processor_time ();
 #endif
     zfile_fseek (diskfile, ti->offs + offset, SEEK_SET);
     zfile_fread (dst, 1, len, diskfile);
-#ifdef __3DS__
+#ifdef DIAG3DS
     disk_io_us += read_processor_time () - t0;
     disk_io_calls++;
 #endif
@@ -678,7 +680,7 @@ static void drive_fill_bigbuf (drive * drv)
     }
     if (drv->buffered_cyl == drv->cyl && drv->buffered_side == side)
 	return;
-#ifdef __3DS__
+#ifdef DIAG3DS
     dt_decodes++;
     dt ('T', (unsigned) tr, 0, 0);
 #endif
@@ -1101,7 +1103,7 @@ static uae_u32 dskpt;
 
 static void disk_dmafinished (void)
 {
-#ifdef __3DS__
+#ifdef DIAG3DS
     dt_finished++;
     dt ('F', 0, (unsigned) dskpt, 0);
 #endif
@@ -1134,7 +1136,7 @@ void DISK_handler (void)
     if (disk_sync[disk_sync_cycle] & DISK_WORDSYNC)
 	INTREQ (0x9000);
     if (disk_sync[disk_sync_cycle] & DISK_INDEXSYNC) {
-#ifdef __3DS__
+#ifdef DIAG3DS
 	dt_index++;
 #endif
 	cia_diskindex ();
@@ -1387,7 +1389,7 @@ void DSKLEN (uae_u16 v, int hpos)
 	/* Megalomania does this */
 	if (dskdmaen == 3)
 	    write_log ("warning: Disk write DMA aborted, %d words left\n", dsklength);
-#ifdef __3DS__
+#ifdef DIAG3DS
 	if (dskdmaen >= 2) {
 	    dt_stopped++;
 	    dt ('A', (unsigned) dsklength, (unsigned) dskpt, 0);
@@ -1400,7 +1402,7 @@ void DSKLEN (uae_u16 v, int hpos)
 	return;
     if (v & 0x4000)
 	dskdmaen = 3;
-#ifdef __3DS__
+#ifdef DIAG3DS
     dt_started++;
     dt (dskdmaen == 3 ? 'W' : 'D', (unsigned) dsklength, (unsigned) dskpt, (adkcon & 0x400) ? 0x10000 | dsksync : 0);
 #endif
@@ -1537,7 +1539,7 @@ void DISK_reset (void)
     disk_data_used = 0;
     dskdmaen = 0;
     disabled = 0;
-#ifdef __3DS__
+#ifdef DIAG3DS
     dt_n = dt_decodes = dt_steps = dt_index = dt_started = dt_finished = dt_stopped = 0;
 #endif
     for (i = 0; i < 4; i++) {
@@ -1556,7 +1558,7 @@ void dumpdisk (void)
 
 /* Disk save/restore code */
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 /* state of the disk DMA and the drives for the "snapshot" log lines (what is the program waiting for?) */
 void DISK_dump_state (void)
 {

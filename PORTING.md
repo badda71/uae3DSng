@@ -66,14 +66,17 @@ X=triangle(top), Y=square(left). In menus A=confirm, B=back (Nintendo layout; Vi
 devkitARM + libctru, and `pacman -S 3ds-sdl_image 3ds-sdl_gfx 3ds-libpng 3ds-zlib` (+ libjpeg that
 `3ds-sdl_image` pulls in). Then `make release` (builds `UAE3DS_SDL` first). Kickstarts go to
 `sdmc:/3ds/uae3DSng/kickstarts/` as `kick12.rom kick13.rom kick20.rom kick31.rom kickcustom.rom`.
+Three kinds of build (run `make clean` when switching): `make release` = the clean release (-O3, no diagnostics code), `make release DIAG=1` =
+optimized with the diagnostics (log file, crash dumps, speed lines; for bug reports), `make` = the dev build (-O0 -ggdb, diagnostics included).
+See "Release and diagnostics builds" below.
 
 ## Verification
 
 **CI build (GitHub Actions, `.github/workflows/build.yml`)**: `devkitpro/devkitarm` container
-(devkitARM r68 / GCC 16.1, libctru 2.7.1), `make release`. All 54 sources compile, `UAE3DS_SDL` builds,
+(devkitARM r68 / GCC 16.1, libctru 2.7.1), `make release` and `make release DIAG=1` (two jobs). All sources compile, `UAE3DS_SDL` builds,
 `uae3DSng.elf` links and `uae3DSng.3dsx` is produced (with romfs). The `.cia`/`.3ds` steps fail in CI only
 because `bannertool` and `makerom` are not in the image. Build outputs are uploaded as the
-`uae3DSng-build` artifact of each run. First real-toolchain findings were fixed in-tree:
+`uae3DSng-release` and `uae3DSng-diagnostics` artifacts of each run. First real-toolchain findings were fixed in-tree:
 `<sys/mman.h>` does not exist in newlib (`menu_load.cpp`), and an unused `-DGCCCONSTFUNC="..."` define broke
 devkitPro's C rule through shell quoting (removed).
 
@@ -120,8 +123,7 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   `crashdiag_frame()` (once per frame) logs exec's version/free memory once, appends Amiga free chip/other memory to every `speed:` line,
   and reports the frame in which ExecBase/the exception vectors get overwritten (hardware log: 1 MB chip-only machine, Format on a 25 MB
   HDF, then low memory trashed and the CPU ran off into the rtarea strings).
-  Crash dumps from the 3DS exception screen can be resolved by putting the PC/LR addresses into `tools/crashaddrs.txt`: CI prints function,
-  source line and disassembly into the build log (`crashlookup.log`). Lesson: diagnostics must read Amiga memory through FAME's map
+  (The CI step that resolved crash addresses from `tools/crashaddrs.txt` was removed in the release clean-up; `arm-none-eabi-addr2line -e uae3DSng.elf <addr>` does the same by hand.) Lesson: diagnostics must read Amiga memory through FAME's map
   (`m68k_fetch`), not `get_long()`: `kickmem_lget()` does not mask and crashed the host while the ROM overlay was mapped at 0.
   **SDL fork leak (fixed):** every `SDL_SetVideoMode()` in `UAE3DS_SDL/src/video/n3ds/SDL_n3dsvideo.c` allocated the spritesheet texture
   (`C3D_TexInit`, linear memory: 1 MB for the 1024x512 menu mode) plus a semaphore and an event without freeing the previous ones. The menu
@@ -165,7 +167,7 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   no button reaches it. `menu_memory_disk.cpp` and `menu_fileinfo.cpp` were missing it (Memory/Disk menu froze).
 * **Quit**: `app_exiting` is set before `SDL_Quit()` so the audio thread's `WaitAudio()` returns.
 * `Illegal instruction: 4e7b at 00fc0564` in the log is Kickstart 1.3 probing for a 68010 (MOVEC) - expected.
-* Debug log: `sdmc:/3ds/uae3DSng/uae3DSng.log` (+ `stdout.log`), flushed per line; `write_log()` maps to it.
+* Debug log (diagnostics builds only, see "Release and diagnostics builds"): `sdmc:/3ds/uae3DSng/uae3DSng.log` (+ `stdout.log`), flushed per line; `write_log()` maps to it.
 
 ## Menu, display, status line (hardware feedback, round 3)
 
@@ -398,6 +400,14 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
   shows "WHDLoad games need Kickstart 2.0 or newer, so the settings were switched to the A1200 setup". The main menu loads the new ROM on the reset that follows (`kickstart != oldkickstart`). Kickstart
   2.0 or newer (kick20/kick31/custom/AROS) is left as the user set it, nor is anything else of the settings touched (memory, speed). The switch stays: a floppy game started afterwards also runs with the
   A1200 setup until the A500 preset is selected again. **Not verified on a device.**
+* **Release and diagnostics builds** (`DIAG3DS`, set by the Makefile): everything that exists only to find problems (`DEBUG_CHANGES.md`: the log file `log3ds`, `write_log`, crash dumps and
+  snapshots, speed line, disk event ring, native trap history, hardfile request history, AllocMem/AllocVec trace, write watch on chip page 0, FAME exception logging, menu timing, audio statistics
+  and the 300 ms pause after opening the DSP that served them) is compiled only when `DIAG3DS` is defined: always in `make` (dev), with `make release DIAG=1`, never in plain `make release`. CI builds
+  both release variants as separate artifacts. In a release build `log3ds()`/`write_log()` and friends are macros that expand to nothing (arguments not evaluated), so there is no log file and no
+  `stdout.log`. Kept in the release on purpose: the Guru Meditation banner and the runaway-CPU detection behind it (`crashdiag_frame()` reduced to "is exec sane, are illegal instructions flooding",
+  `m68k_intrf.cpp`), because it is a user-visible feature (`DEBUG_CHANGES.md` C1). Bug reports need the diagnostics artifact. Checked on the PC only: all 82 sources pass the syntax check
+  (`tools/hostcheck/check.sh <file>` and `tools/hostcheck/check.sh <file> -DDIAG3DS`, the flag after the file name) and compile to host objects in both configurations, with no symbol unresolved in the release
+  set that is not unresolved in the diagnostics set (nothing dangling after the gating); not built with devkitARM yet (CI does that), not run on a device, speed difference not measured.
 * **Menu spacing**: every line of text in the WHDLoad screens is two text lines apart from the next one (only a separator line may sit in between): the game list is drawn
   at lines 5, 7, 9, ... (12 rows), the help text of the empty list, the lines of the message / question boxes ("Installed ...", "Delete ...?") and the progress screens likewise;
   the WHDLoad row in Memory and Disk Options has one empty line before "Save Config for current HD".

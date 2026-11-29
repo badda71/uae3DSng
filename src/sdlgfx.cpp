@@ -127,7 +127,7 @@ static int shiftWasPressed = 0;
 
 static unsigned long previous_synctime = 0;
 static unsigned long next_synctime = 0;
-#ifdef __3DS__
+#ifdef DIAG3DS
 static unsigned long dbg_flip_us = 0, dbg_flip_max = 0;   /* time spent in SDL_Flip, for the speed report */
 extern unsigned long dbg_draw_us, dbg_draw_max;           /* drawing.cpp: time spent drawing the frame */
 #endif
@@ -156,12 +156,12 @@ void flush_block ()
 		guru_draw();   /* "Guru Meditation" banner if the emulated Amiga has crashed */
 #endif
 		unsigned long start = read_processor_time();
-#ifdef __3DS__
+#ifdef DIAG3DS
 		log3ds_tick (start < next_synctime ? (unsigned)(next_synctime - start) : 0);   /* deferred log sync, see log3ds.cpp */
 		{ static int n = 0; if (n < 5) { write_log("frame %d: now=%lu next_sync=%lu time_per_frame=%lu\n", n, start, next_synctime, time_per_frame); n++; } }
 #endif
 #if defined(__3DS__)
-		/* Audio no longer paces the emulator on 3DS (see sound_sdl_new.cpp), so this is a real frame
+		/* Audio no longer paces the emulator on 3DS (see sound3ds.cpp), so this is a real frame
 		 * limiter: sleep until the next frame is due. Clamped so a wrong clock can never mean a long sleep. */
 		unsigned long now2 = read_processor_time();   /* log3ds_tick() may have used some of the idle time */
 		if(now2 < next_synctime && !nowSuperThrottle)
@@ -178,12 +178,15 @@ void flush_block ()
 			usleep((next_synctime - start) - 1000);
 #endif
 #endif
-#ifdef __3DS__
+#ifdef DIAG3DS
 		unsigned long flip_t0 = read_processor_time();
 #endif
 		SDL_Flip(prSDLScreen);
 		last_synctime = read_processor_time();
 #ifdef __3DS__
+		{ extern void crashdiag_frame (void); crashdiag_frame (); }   /* once per frame: notices a runaway CPU (Guru Meditation banner) */
+#endif
+#ifdef DIAG3DS
 		{ unsigned long fl = last_synctime - flip_t0; dbg_flip_us += fl; if (fl > dbg_flip_max) dbg_flip_max = fl; }
 		{	/* speed report every ~5 s: real fps vs target and how much of the time the emulator had to spare */
 			static unsigned long t0 = 0, spare = 0; static unsigned frames = 0;
@@ -197,7 +200,6 @@ void flush_block ()
 				if (work > 35000) slow++;
 			}
 			prev_end = last_synctime;
-			{ extern void crashdiag_frame (void); crashdiag_frame (); }
 			unsigned long el = last_synctime - t0;
 			if (el >= 5000000UL) {
 				unsigned fps10 = (unsigned)(frames * 10000000ULL / el);

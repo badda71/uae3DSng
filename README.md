@@ -4,17 +4,20 @@ Work-in-progress port of [UAE4All2](https://github.com/rsn8887/uae4all2) (the Vi
 UAE-based Amiga emulator) to the Nintendo 3DS, built on the platform layer of
 [uae3DS](https://github.com/badda71/uae3DS).
 
-**Builds in CI (devkitARM), not run on hardware yet** – see [PORTING.md](PORTING.md) for status, design, what was verified, known gaps and milestones.
+Tested on a New 3DS (floppy and WHDLoad games run at full speed). **Not tested on an Old 3DS**: it should install and start, but is expected to be much slower
+(an estimate, never measured). See [PORTING.md](PORTING.md) for status, design, what was verified, known gaps and milestones.
 
 Build (devkitARM + libctru + the portlibs below; on Windows use the devkitPro MSYS2 shell):
 
     pacman -S --needed 3ds-dev 3ds-sdl_image 3ds-sdl_gfx 3ds-libpng 3ds-zlib 3ds-libjpeg-turbo
-    make release            # builds UAE3DS_SDL first; `make` alone is a -O0 debug build
+    make release            # clean release build (-O3); builds UAE3DS_SDL first
+    make release DIAG=1     # optimized, with the log file / crash dumps built in (for bug reports)
+    # `make` alone is the dev build: -O0, diagnostics included. Run `make clean` when you switch.
 
 `fatal error: SDL_rotozoom.h: No such file or directory` means `3ds-sdl_gfx` is missing. The `.cia`/`.3ds` steps at the end need
 `bannertool` and `makerom` in the PATH; the `.3dsx` is built before them.
 
-## WHDLoad games (.lha) – experimental
+## WHDLoad games (.lha)
 
 *Memory and Disk Options → "WHDLoad Games (.lha)..."* installs a WHDLoad archive into **one Amiga disk image** on the SD card and starts it
 (the image is mounted as a hard file, `WHDGame:`, a startup sequence runs the game's `.slave`). Tested on a New 3DS (installs in seconds, the game runs at 50 fps). Why an image and not a
@@ -45,9 +48,15 @@ One big file is written at full speed and opened once. On the SD card, under `3d
   them (empty = none); they are shown under the list and added to the command line after `PRELOAD` every time the game starts. They are stored per game as an
   `options=` line in `whdload/<name>.whd` (you can also edit that file) and survive installing the same archive again.
 * Starting a game sets "HD Dir" to the `whdload` folder (boots from it) and hard file 0 to the game's image, ejects the floppies and resets. Your current
-  CPU/chipset/memory/Kickstart settings are kept, so pick the machine the game needs before you start it. Hard file 0 is overwritten by this.
+  CPU/chipset/memory/Kickstart settings are kept (except the automatic switch from Kickstart 1.x to the A1200 setup described above), so pick the machine the game
+  needs before you start it. Hard file 0 is overwritten by this.
 
 ## Credits
+
+* [UAE4All2](https://github.com/rsn8887/uae4all2) (rsn8887's Vita/Switch fork of Chui's UAE4All, GPL, see `COPYING.uae4all2`) is the emulator; the 68k core is FAME.
+* [uae3DS](https://github.com/badda71/uae3DS) (badda71) provides the 3DS platform layer (`UAE3DS_SDL`, bottom screen, banner, icon).
+* WHDLoad © Bert Jahn (all rights reserved, not covered by uae3DSng's licence) is built into the app and copied to the SD card, see `romfs/whdload/WHDLoad-NOTICE.txt`; the Kickstart relocation tables are his too.
+* [Lhasa](https://github.com/fragglet/lhasa) © Simon Howard (ISC licence, `src/3ds/lhasa/COPYING.md`) reads the `.lha` archives.
 
 The 3D model in the CIA banner is based on "Commodore Amiga 500 || Computer" by [dark_igorek](https://sketchfab.com/dark_igorek) on Sketchfab,
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); it was converted and modified for use as a 3DS banner.

@@ -233,14 +233,14 @@ void update_display() {
 	vita2d_texture_set_alloc_memblock_type(SCE_KERNEL_MEMBLOCK_TYPE_USER_RW);
 #endif
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 	menu_log_stats();
 #endif
 	displaying_menu = 0;
 
     prSDLScreen = SDL_SetVideoMode(visibleAreaWidth, mainMenu_displayedLines, 16, SDL_HWSURFACE | SDL_DOUBLEBUF);
     printf("update_display: SDL_SetVideoMode(%i, %i, 16)\n", visibleAreaWidth, mainMenu_displayedLines);
-#ifdef __3DS__
+#ifdef DIAG3DS
     write_log("update_display: SetVideoMode(%d,%d,16) -> %p (%s), linear free %u KB\n", visibleAreaWidth, mainMenu_displayedLines, (void*)prSDLScreen, prSDLScreen ? "ok" : SDL_GetError(), log3ds_linear_free_kb());
 #endif
 

@@ -48,8 +48,8 @@
 
 extern int prefs_cpu_model;
 extern int mainMenu_CPU_speed;
-#ifdef __3DS__
-/* debug only (DEBUG_CHANGES.md A8): log bus/address error, divide by zero, CHK and TRAPV exceptions with PC and registers */
+#ifdef DIAG3DS
+/* diagnostics build only (DEBUG_CHANGES.md A8): log bus/address error, divide by zero, CHK and TRAPV exceptions with PC and registers */
 extern void crashdiag_exception (unsigned vect, unsigned pc, unsigned sr);
 #endif
 
@@ -473,6 +473,7 @@ void famec_SetBank(u32 low_addr, u32 high_addr, hostptr fetch, void *rb, void *r
 	}
 }
 
+#ifdef DIAG3DS
 /* Divert only the WRITE accesses of a page range to handlers; reads and code fetches stay on the direct pointer.
  * Used by the 3DS crash diagnostics to watch writes to the Amiga's low memory (vectors, ExecBase pointer). */
 void famec_SetWriteHandlers(u32 low_addr, u32 high_addr, void *wb, void *ww)
@@ -487,6 +488,7 @@ void famec_SetWriteHandlers(u32 low_addr, u32 high_addr, void *wb, void *ww)
     i++;
   }
 }
+#endif
 
 
 // Read / Write functions
@@ -955,7 +957,7 @@ void process_exception(unsigned int vect)
 
 static FAMEC_EXTRA_INLINE void execute_exception(s32 vect)
 {
-#ifdef __3DS__
+#ifdef DIAG3DS
 	if (vect == 2 || vect == 3 || (vect >= 5 && vect <= 7))
 		crashdiag_exception ((unsigned) vect, (unsigned) ((hostptr) PC - BasePC), (unsigned) (GET_SR));
 #endif

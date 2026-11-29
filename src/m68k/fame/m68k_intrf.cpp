@@ -36,6 +36,7 @@ static uae_u32 cd_long (uae_u32 a)
 	a &= 0xFFFFFE;
 	return ((uae_u32) m68k_fetch (a) << 16) | ((uae_u32) m68k_fetch (a + 2) & 0xFFFF);
 }
+#ifdef DIAG3DS
 static uae_u32 cd_word (uae_u32 a)
 {
 	return (uae_u32) m68k_fetch (a & 0xFFFFFE) & 0xFFFF;
@@ -54,6 +55,7 @@ static void cd_str (uae_u32 a, char *out, unsigned n)
 	}
 	out[i] = 0;
 }
+#endif
 /* ExecBase lives in chip RAM or in slow/fast RAM, never in the custom chip or CIA area */
 static int cd_exec_ok (uae_u32 eb)
 {
@@ -61,7 +63,7 @@ static int cd_exec_ok (uae_u32 eb)
 }
 #endif
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 extern void autoconf_dump_traphist (void);
 extern void hardfile_dump_history (void);
 
@@ -84,7 +86,7 @@ static void dump_cpu_context (unsigned opcode, unsigned pc)
 }
 #endif
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 extern unsigned hardfile_request_count (void);
 
 /* Free memory according to exec's MemList (ExecBase+322), in KB. Returns 0 if ExecBase is not (yet) sane. */
@@ -103,8 +105,13 @@ int crashdiag_mem (unsigned *chip_kb, unsigned *other_kb)
 	return 1;
 }
 
-static int cd_was_sane, cd_logged_exec;
+static int cd_logged_exec;
+#endif
 
+#ifdef __3DS__
+static int cd_was_sane;
+
+#ifdef DIAG3DS
 /* ---- write watch on the Amiga's low memory --------------------------------------------------------------------------
  * Nothing legitimate writes to the reset vectors (address 0..7: initial SSP/PC, and the ExecBase pointer at 4) once exec
  * is up. When a program does it anyway (e.g. a Read() into a NULL buffer), the whole vector table and ExecBase pointer
@@ -114,21 +121,33 @@ static int cd_was_sane, cd_logged_exec;
  * Every hit gets one short log line (boot-time exec writes in supervisor mode are expected); a full dump (registers,
  * task, memory chunks, DOS packet candidates, stack) is written for the first few hits from *different* PCs that are
  * either in user mode or happen well after the reset. */
-static int cd_armed, cd_trashed;
+static int cd_armed;
+#endif
+static int cd_trashed;
 /* A program that takes over the machine (trackloader games) overwrites exec's low memory on purpose and runs on happily:
  * "exec trashed" alone is not a crash. A CPU that really ran amok raises illegal-instruction exceptions by the hundreds
  * (every vector is garbage), so the Guru Meditation banner waits for such a flood (counted per window of 50 frames). */
 #define CD_RUNAWAY_ILLEGALS 20
 static unsigned cd_illegal_win, cd_guru_task;
 static int cd_guru_shown;
+static unsigned cd_frames_since_reset;
+#ifdef DIAG3DS
 static unsigned cd_pc_ring[32], cd_pc_n;     /* PC at the end of each of the last frames, for crashdiag_snapshot() */
-static unsigned cd_wp_hits, cd_frames_since_reset, cd_full_dumps;
+static unsigned cd_wp_hits, cd_full_dumps;
 static unsigned cd_dump_pcs[6];
 static unsigned cd_exc_n;                    /* exceptions logged since the reset (crashdiag_exception) */
 static uae_u32 cd_last_eb;
+#endif
 extern void guru_hide (void);
 extern void guru_show (unsigned code, unsigned task);
-void crashdiag_reset (void) { cd_pc_n = 0; guru_hide (); cd_was_sane = 0; cd_logged_exec = 0; cd_armed = 0; cd_trashed = 0; cd_illegal_win = 0; cd_guru_task = 0; cd_guru_shown = 0; cd_wp_hits = 0; cd_frames_since_reset = 0; cd_full_dumps = 0; cd_exc_n = 0; }
+void crashdiag_reset (void)
+{
+	guru_hide (); cd_was_sane = 0; cd_trashed = 0; cd_illegal_win = 0; cd_guru_task = 0; cd_guru_shown = 0; cd_frames_since_reset = 0;
+#ifdef DIAG3DS
+	cd_pc_n = 0; cd_logged_exec = 0; cd_armed = 0; cd_wp_hits = 0; cd_full_dumps = 0; cd_exc_n = 0;
+#endif
+}
+#ifdef DIAG3DS
 unsigned crashdiag_frame_count (void) { return cd_frames_since_reset; }
 
 /* name, type and (for a Process running a CLI command) the command name of a Task; returns the node type, 0 if not plausible */
@@ -336,6 +355,7 @@ static void crashdiag_watch_page (unsigned lo, unsigned hi)
 {
 	famec_SetWriteHandlers (lo, hi, (void *) &cd_wp_b, (void *) &cd_wp_w);
 }
+#endif
 
 /* A dead-end alert stops the machine: nothing may run on behind the banner (a runaway CPU raises garbage interrupts,
  * makes noise and could even write to the disk image). The CPU is put into STOP with all interrupts masked (only level 7
@@ -352,6 +372,7 @@ static void cd_halt_machine (void)
 	for (ch = 0; ch < 4; ch++) audio_channel_disable_dma (ch);
 }
 
+#ifdef DIAG3DS
 /* ---- snapshot of a program that seems to hang ----------------------------------------------------------------------------
  * Written when the menu is opened during a game (and by nothing else): where is the CPU (the PCs of the last frames show a
  * busy-wait loop), what does it wait for (interrupt enable/request bits, disk DMA, drive state). */
@@ -548,40 +569,52 @@ void crashdiag_snapshot (const char *why)
 	}
 }
 
+#endif
+
 /* The exec structures are gone *and* the CPU keeps raising illegal-instruction exceptions: the machine has run amok. Same as a
  * real Amiga would show: Guru Meditation on the main screen. The alert number is synthetic (the emulator cannot know which
  * exception a real machine would have run into): 8000_0004 = dead-end alert, CPU exception 4 (illegal instruction); the
  * second number is the task that was running at the last good frame (as in the log). */
 static void cd_check_runaway (void)
 {
+#ifdef DIAG3DS
 	char who[48];
 	unsigned kb = 0, at = 0;
 	extern int alloctrace_last_failure (char *name, unsigned nn, unsigned *kb, unsigned *frame);
+#endif
 	if (!cd_trashed || cd_guru_shown || cd_illegal_win < CD_RUNAWAY_ILLEGALS) return;
 	cd_guru_shown = 1;
 	write_log ("lowmem: %u illegal instructions within 50 frames after the trash: the CPU has run amok\n", cd_illegal_win);
 	guru_show (0x80000004, cd_guru_task);
 	cd_halt_machine ();
 	write_log ("lowmem: machine halted behind the banner\n");
+#ifdef DIAG3DS
 	if (alloctrace_last_failure (who, sizeof who, &kb, &at))
 		write_log ("lowmem: last failed allocation: %uK by '%s', %u frames ago\n", kb, who, cd_frames_since_reset - at);
+#endif
 }
 
 /* Called once per emulated frame: notices the moment exec's low-memory structures get trashed. */
 void crashdiag_frame (void)
 {
-	static unsigned frame, reports, sane_hf, sane_frame, sane_task;
+#ifdef DIAG3DS
+	static unsigned frame, reports, sane_hf, sane_frame;
 	static uae_u32 snap[13];
+#endif
+	static unsigned sane_task;
 	uae_u32 eb = cd_long (4);
 	int sane = cd_exec_ok (eb) && cd_long (0x10) >= 0xe00000;
+#ifdef DIAG3DS
 	unsigned i;
 	frame++;
-	cd_frames_since_reset++;
 	cd_pc_ring[cd_pc_n++ & 31] = m68k_get_pc ();
+#endif
+	cd_frames_since_reset++;
 	cd_check_runaway ();
 	if (cd_guru_shown) cd_halt_machine ();
 	if (cd_frames_since_reset % 50 == 0) cd_illegal_win = 0;
 	if (sane) {
+#ifdef DIAG3DS
 		if (!cd_logged_exec) {
 			unsigned c, o;
 			cd_logged_exec = 1;
@@ -592,9 +625,10 @@ void crashdiag_frame (void)
 		snap[0] = eb;
 		cd_last_eb = eb;
 		for (i = 0; i < 12; i++) snap[1 + i] = cd_long (8 + i * 4);
-		sane_task = cd_long (eb + 0x114);
 		sane_hf = hardfile_request_count ();
 		sane_frame = frame;
+#endif
+		sane_task = cd_long (eb + 0x114);
 		cd_was_sane = 1;
 		return;
 	}
@@ -603,6 +637,7 @@ void crashdiag_frame (void)
 	cd_trashed = 1;
 	cd_guru_task = sane_task;
 	cd_check_runaway ();                       /* normally too early: the flood of illegal instructions comes in the next frames */
+#ifdef DIAG3DS
 	if (reports++ >= 3) return;
 	write_log ("lowmem: exec structures trashed during frame %u (last good frame %u, hardfile requests since: %u)\n",
 		   frame, sane_frame, hardfile_request_count () - sane_hf);
@@ -619,6 +654,7 @@ void crashdiag_frame (void)
 			   cd_long (i), cd_long (i + 4), cd_long (i + 8), cd_long (i + 12),
 			   cd_long (i + 16), cd_long (i + 20), cd_long (i + 24), cd_long (i + 28));
 	dump_cpu_context (0, m68k_get_pc ());
+#endif
 }
 #endif
 
@@ -681,6 +717,7 @@ void uae_chk_handler(unsigned vector)
 
 #ifdef __3DS__
 	{
+#ifdef DIAG3DS
 		static unsigned n_illegal;
 		/* a runaway CPU raises thousands of these; every log line is a synced SD write */
 		if (n_illegal < 30 || n_illegal % 2000 == 0)
@@ -690,7 +727,8 @@ void uae_chk_handler(unsigned vector)
 		else if (n_illegal == 1 || (n_illegal == 2 && opcode != 0x4e7b))
 			dump_cpu_context (opcode, pc);
 		n_illegal++;
-		cd_illegal_win++;
+#endif
+		cd_illegal_win++;                      /* counted for the Guru Meditation banner (crashdiag_frame) */
 	}
 #else
 	write_log ("Illegal instruction: %04x at %08lx\n", opcode, pc);
@@ -757,7 +795,7 @@ void map_zone(unsigned addr, addrbank* banco, unsigned realstart)
 	{
 		offset+=((addr-realstart)<<16);
     famec_SetBank(low_addr, high_addr, offset-low_addr, NULL, NULL, NULL, NULL, (void *)(offset-low_addr));
-#ifdef __3DS__
+#ifdef DIAG3DS
     if (banco == &chipmem_bank && (addr == realstart || low_addr >= allocated_chipmem))
       crashdiag_watch_page(low_addr, high_addr);
 #endif

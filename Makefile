@@ -97,10 +97,17 @@ UAE_DEFS	:= -DGP2X -DPANDORA -DUSE_SDL -DUSE_AUTOCONFIG -DUSE_ZFILE -DUSE_FAME_C
 
 ARCH		:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
+# Diagnostics (log file on the SD card, crash dumps, speed lines, AllocMem trace, ... see DEBUG_CHANGES.md) are compiled in
+# when DIAG3DS is defined: always in the dev build (`make`), and in `make release DIAG=1` (optimized, for bug reports).
+# A plain `make release` is the clean release build: none of that code is built. Run `make clean` when you switch.
 ifeq ($(MAKECMDGOALS),release)
 	MORECFLAGS := -O3
+  ifneq ($(strip $(DIAG)),)
+	DIAG_DEFS := -DDIAG3DS
+  endif
 else
 	MORECFLAGS := -O0 -ggdb
+	DIAG_DEFS := -DDIAG3DS
 endif
 
 # The uae4all2 sources are full of harmless -Wall findings (unused variables/functions/labels, misleading indentation, missing
@@ -109,7 +116,7 @@ endif
 QUIET_WARNINGS := -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-label \
 	-Wno-misleading-indentation -Wno-parentheses -Wno-comment -Wno-address -Wno-int-in-bool-context
 
-COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)\" $(UAE_DEFS)
+COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)\" $(UAE_DEFS) $(DIAG_DEFS)
 
 CFLAGS		:= $(COMMON_CFLAGS) -std=gnu11 -Wno-discarded-qualifiers
 CXXFLAGS	:= $(COMMON_CFLAGS) -fno-rtti -std=gnu++11
@@ -278,7 +285,7 @@ release: all
 
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
 	@echo building $(APP_TITLE)
-	@$(if $(filter release,$(MAKECMDGOALS)),:,echo "*** NOTE: this is NOT a release build (-O0 -ggdb, about 2-3x slower). Use 'make release' (run 'make clean' first if you built without it before).")
+	@$(if $(filter release,$(MAKECMDGOALS)),$(if $(strip $(DIAG)),echo "*** NOTE: diagnostics build (DIAG=1) - log file and crash dumps are built in; this is not the clean release.",:),echo "*** NOTE: this is NOT a release build (-O0 -ggdb, about 2-3x slower, diagnostics built in). Use 'make release' (run 'make clean' first if you built without it before).")
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile $(MAKECMDGOALS)
 
 $(BUILD):

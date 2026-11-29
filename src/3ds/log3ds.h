@@ -1,6 +1,9 @@
 /*
  * uae3DSng - crash-safe debug log on the SD card (sdmc:/3ds/uae3DSng/uae3DSng.log)
  *
+ * Only built when DIAG3DS is defined (diagnostics build: `make`, or `make release DIAG=1`). In a release build every call
+ * below compiles to nothing (its arguments are not evaluated) and no log file is written.
+ *
  * Every line is written (fflush) before returning. Outside of emulation (start-up, menus, shutdown) it is also
  * fsync'ed, so the last line survives a freeze/hard reset and shows where the emulator stopped. While frames are
  * being emulated ("lazy" mode) the fsync - which costs 10..90 ms on the SD card - is deferred: log3ds_tick() does it
@@ -9,6 +12,8 @@
  */
 #ifndef LOG3DS_H
 #define LOG3DS_H
+
+#ifdef DIAG3DS
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,5 +28,15 @@ void log3ds_tick(unsigned slack_us);     /* once per emulated frame: enters lazy
 
 #ifdef __cplusplus
 }
+#endif
+
+#else   /* release build: no log */
+
+#define log3ds(...)              ((void) 0)
+#define log3ds_mem(tag)          ((void) 0)
+#define log3ds_lazy(on)          ((void) 0)
+#define log3ds_tick(slack_us)    ((void) 0)
+#define log3ds_linear_free_kb()  0u
+
 #endif
 #endif

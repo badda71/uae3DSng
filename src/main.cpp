@@ -220,7 +220,7 @@ void do_leave_program (void)
     SDL_FreeSurface(current_screenshot);
 #endif
 	     
-#ifdef __3DS__
+#ifdef DIAG3DS
     log3ds_lazy (0);   /* from here on every line is synced again: the shutdown steps are what a freeze would be diagnosed from */
 #endif
     write_log("leave: graphics_leave\n");
@@ -279,14 +279,16 @@ void real_main (int argc, char **argv)
 #endif
 
 #if defined(__3DS__)
+#ifdef DIAG3DS
     { bool n3 = false; APT_CheckNew3DS(&n3); 
 #ifdef __OPTIMIZE__
-        const char *flavor = "release build";
+        const char *flavor = "optimized diagnostics build";
 #else
         const char *flavor = "DEBUG build (-O0, much slower; use make release)";
 #endif
         write_log("uae3DSng built %s %s, %s, new3ds=%d\n", __DATE__, __TIME__, flavor, (int)n3); }
     log3ds_mem("start");
+#endif
     romfsInit();                  /* romfs:/data = menu graphics, romfs:/*.png = bottom screen UI */
     osSetSpeedupEnable(true);     /* New 3DS: 804 MHz + L2 cache; harmless on Old 3DS */
 #endif

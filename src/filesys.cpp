@@ -3178,7 +3178,7 @@ void filesys_prepare_reset (void)
     }
 }
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 /* ---- AllocMem/AllocVec trace -------------------------------------------------------------------------------------------
  * A program that gets NULL from a failed allocation and reads/writes through it trashes the Amiga's vector table (hardware
  * log: ACTION_READ with buffer 0, length 290000, on a machine without fast RAM). To see which program asks for what, two
@@ -3270,7 +3270,7 @@ static uae_u32 filesys_diagentry (void)
     uaecptr residents, tmp;
 
     TRACE (("filesystem: diagentry called\n"));
-#ifdef __3DS__
+#ifdef DIAG3DS
     alloctrace_install ();
 #endif
 
@@ -3476,7 +3476,7 @@ void filesys_install (void)
     ROM_filesys_diagentry = here();
     calltrap (deftrap2 (filesys_diagentry, 0, "filesys_diagentry"));
     dw(0x4ED0); /* JMP (a0) - jump to code that inits Residents */
-#ifdef __3DS__
+#ifdef DIAG3DS
     alloctrace_emit ();
 #endif
     

@@ -23,7 +23,7 @@
 
 static int opencount = 0;
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 /* last hardfile requests, dumped by the illegal-instruction handler (see m68k_intrf.cpp) */
 #define HF_HIST 16
 static struct { uae_u16 cmd; uae_s8 err; uae_u32 data, off, len; } hf_hist[HF_HIST];
@@ -240,7 +240,7 @@ static uae_u32 hardfile_beginio (void)
 			retval = 0;
 			break;
 	}
-#ifdef __3DS__
+#ifdef DIAG3DS
 	hf_note (unit, tmp1);
 #endif
 	return retval;

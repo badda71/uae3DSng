@@ -387,7 +387,7 @@ else
 		update_window_color();
 }
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 /* menu speed accounting (logged when the menu is left, see menu_log_stats) */
 static unsigned menu_st_n;
 static unsigned long menu_st_compose, menu_st_flip, menu_st_loop, menu_st_loop_max, menu_st_prev;
@@ -431,10 +431,17 @@ static void menu_compose(void)
 	SDL_BlitSurface(text_screen, NULL, prSDLScreen, &d);
 }
 
+#ifdef DIAG3DS
+#define MENU_CLOCK() read_processor_time()      /* only for the menu timing statistics */
+#else
+#define MENU_CLOCK() 0UL
+#endif
+
 static void menu_present(unsigned long t0, unsigned long t1)   /* t0: start of compose, t1: end of compose / start of flip */
 {
 	SDL_Flip(prSDLScreen);
-	unsigned long t2 = read_processor_time();
+#ifdef DIAG3DS
+	unsigned long t2 = MENU_CLOCK();
 	/* the first pass and passes after a long wait (a modal dialog) are not counted */
 	if (menu_st_prev && t2 - menu_st_prev < 1000000UL) {
 		unsigned long loop = t2 - menu_st_prev;
@@ -445,11 +452,12 @@ static void menu_present(unsigned long t0, unsigned long t1)   /* t0: start of c
 		if (loop > menu_st_loop_max) menu_st_loop_max = loop;
 	}
 	menu_st_prev = t2;
+#endif
 }
 
 void text_flip_with_image(SDL_Surface *img, int x, int y)
 {
-	unsigned long t0 = read_processor_time();
+	unsigned long t0 = MENU_CLOCK();
 	text_force_extent(y + img->h);
 	menu_compose();
 	SDL_Rect dst;
@@ -458,14 +466,14 @@ void text_flip_with_image(SDL_Surface *img, int x, int y)
 	dst.w = img->w;
 	dst.h = img->h;
 	SDL_BlitSurface(img, NULL, prSDLScreen, &dst);
-	menu_present(t0, read_processor_time());
+	menu_present(t0, MENU_CLOCK());
 }
 
 void text_flip(void)
 {
-	unsigned long t0 = read_processor_time();
+	unsigned long t0 = MENU_CLOCK();
 	menu_compose();
-	menu_present(t0, read_processor_time());
+	menu_present(t0, MENU_CLOCK());
 }
 #else
 void text_flip_with_image(SDL_Surface *img, int x, int y)
@@ -559,7 +567,9 @@ void init_text(int splash)
 {
 #if defined(__PSP2__) || defined(__SWITCH__) || defined(__3DS__)
 #ifdef __3DS__
+#ifdef DIAG3DS
 	log3ds_lazy(0);   /* menu: every log line synced again (the emulator is not running, so it costs nothing) */
+#endif
 	/* goMenu() and run_mainMenu() both call init_text(): when the menu's video mode is up already there is nothing to
 	 * switch. (Every mode switch tears down and rebuilds the driver's render targets and thread: slow.) */
 	if (prSDLScreen != NULL && displaying_menu && prSDLScreen->w == menu_screen_width && prSDLScreen->h == menu_screen_height) {
@@ -594,7 +604,7 @@ void init_text(int splash)
 
 	prSDLScreen = SDL_SetVideoMode(menu_screen_width, menu_screen_height, 16, SDL_HWSURFACE|SDL_DOUBLEBUF);
 	printf("init_text: SDL_SetVideoMode(%i, %i, 16)\n", menu_screen_width, menu_screen_height);
-#ifdef __3DS__
+#ifdef DIAG3DS
 	write_log("init_text: SetVideoMode(%d,%d,16) -> %p (%s), linear free %u KB\n", menu_screen_width, menu_screen_height, (void*)prSDLScreen, prSDLScreen ? "ok" : SDL_GetError(), log3ds_linear_free_kb());
 #endif
 

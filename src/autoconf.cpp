@@ -271,7 +271,7 @@ void REGPARAM2 rtarea_bput (uaecptr addr, uae_u32 value)
 #ifdef USE_AUTOCONFIG
 static int trace_traps = 1;
 
-#ifdef __3DS__
+#ifdef DIAG3DS
 /* last native traps (except the periodic exter_int_helper) for crash dumps */
 #define TRAP_HIST 24
 static struct { int func; uae_u32 d0, a0, a1, a7; } trap_hist[TRAP_HIST];
@@ -298,7 +298,7 @@ void REGPARAM2 call_calltrap(int func)
     int has_retval = (trapmode[func] & TRAPFLAG_NO_RETVAL) == 0;
     int implicit_rts = (trapmode[func] & TRAPFLAG_DORET) != 0;
 
-#ifdef __3DS__
+#ifdef DIAG3DS
     if (strcmp (trapstr[func], "exter_int_helper") != 0 && strcmp (trapstr[func], "alloctrace") != 0) {
 	unsigned k = trap_hist_n++ % TRAP_HIST;
 	trap_hist[k].func = func;
@@ -309,7 +309,7 @@ void REGPARAM2 call_calltrap(int func)
     }
 #endif
     if (*trapstr[func] != 0 && trace_traps
-#ifdef __3DS__
+#ifdef DIAG3DS
 	/* exter_int_helper is called ~100 times per second while a hard disk is mounted, filesys_handler once per DOS packet
 	 * (thousands while a game loads): a log line is an SD card write, so each trap is only logged its first few times. */
 	&& strcmp (trapstr[func], "exter_int_helper") != 0 && strcmp (trapstr[func], "alloctrace") != 0

@@ -10,6 +10,8 @@
 #include <3ds.h>
 #include "log3ds.h"
 
+#ifdef DIAG3DS      /* a release build has no log (see log3ds.h) */
+
 #define LOGDIR   "sdmc:/3ds/uae3DSng"
 #define LOGFILE  LOGDIR "/uae3DSng.log"
 #define OUTFILE  LOGDIR "/stdout.log"
@@ -91,3 +93,5 @@ extern "C" void log3ds_mem(const char *tag)
 		(unsigned)(linearSpaceFree() / 1024),
 		(unsigned)(mi.uordblks / 1024));
 }
+
+#endif /* DIAG3DS */

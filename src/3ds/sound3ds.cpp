@@ -54,7 +54,12 @@ static size_t snd_stride = 0;       /* distance between slots in linear memory *
 static uint8_t *snd_mem = NULL;     /* linearAlloc'd, SND_SLOTS * snd_stride */
 static ndspWaveBuf snd_wb[SND_SLOTS];
 static int snd_cur = 0;             /* slot the emulator is filling right now */
+#ifdef DIAG3DS      /* buffer statistics for the log (diagnostics build only) */
 static unsigned st_submitted = 0, st_dropped = 0, st_silent = 0, st_calls = 0;
+#define SND_STAT(stmt) stmt
+#else
+#define SND_STAT(stmt)
+#endif
 
 void sound_default_evtime(void)
 {
@@ -78,6 +83,7 @@ static int queued_count(void)
 	return n;
 }
 
+#ifdef DIAG3DS
 static void log_stats(const char *tag)
 {
 	char st[SND_SLOTS + 1];
@@ -87,6 +93,7 @@ static void log_stats(const char *tag)
 		tag, st_submitted, st_dropped, st_silent, st,
 		(int)ndspChnIsPlaying(0), (unsigned)ndspChnGetWaveBufSeq(0), (unsigned)ndspChnGetSamplePos(0));
 }
+#endif
 
 /* Hand the slot the emulator just filled to the DSP and continue with a free slot. */
 static void submit_current(void)
@@ -95,9 +102,9 @@ static void submit_current(void)
 	if (queued_count() < SND_MAX_QUEUED) {
 		DSP_FlushDataCache(slot_ptr(s), snd_bytes);
 		ndspChnWaveBufAdd(0, &snd_wb[s]);
-		st_submitted++;
+		SND_STAT(st_submitted++;)
 	} else {
-		st_dropped++;            /* DSP far behind: drop instead of building up latency */
+		SND_STAT(st_dropped++;)  /* DSP far behind: drop instead of building up latency */
 	}
 	int next = s;
 	for (int i = 1; i <= SND_SLOTS; i++) {
@@ -113,7 +120,7 @@ static void prime(int n)
 	for (int i = 0; i < n; i++) {
 		memset(slot_ptr(snd_cur), 0, snd_bytes);
 		submit_current();
-		st_silent++;
+		SND_STAT(st_silent++;)
 	}
 }
 
@@ -167,18 +174,20 @@ static int dsp_open(int rate, int stereo)
 	snd_stereo = stereo;
 	snd_cur = 0;
 	sndbufpt = render_sndbuff = slot_ptr(0);
-	st_submitted = st_dropped = st_silent = st_calls = 0;
+	SND_STAT(st_submitted = st_dropped = st_silent = st_calls = 0;)
 	dsp_ok = 1;
 
 	write_log("DSP audio open: %d Hz, %s, %u bytes (%u frames) per buffer, %d slots\n",
 		rate, stereo ? "stereo" : "mono", (unsigned)snd_bytes, (unsigned)snd_wb[0].nsamples, SND_SLOTS);
 	prime(SND_PRIME);
 
-	/* record whether the DSP actually picks the buffers up */
+#ifdef DIAG3DS
+	/* record whether the DSP actually picks the buffers up (a 300 ms pause: not in a release build) */
 	svcSleepThread(30 * 1000 * 1000);
 	log_stats("30 ms after open");
 	svcSleepThread(270 * 1000 * 1000);
 	log_stats("300 ms after open");
+#endif
 	return 0;
 }
 
@@ -202,12 +211,14 @@ void finish_sound_buffer(void)
 		return;
 	}
 	submit_current();
+#ifdef DIAG3DS
 	st_calls++;
 	if (st_calls == 1 || st_calls == 50 || st_calls == 250 || st_calls % 2000 == 0) {
 		char tag[32];
 		snprintf(tag, sizeof(tag), "after %u buffers", st_calls);
 		log_stats(tag);
 	}
+#endif
 }
 
 /* Try to determine whether sound is available.  This is only for GUI purposes. */
