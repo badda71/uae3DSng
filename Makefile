@@ -43,7 +43,7 @@ GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 ROMFS		:=	romfs
 APP_TITLE	:=	uae3DSng
-APP_DESCRIPTION	:=	Amiga 500/1200 emulator for the New 3DS (based on uae4all2 and uae3DS)
+APP_DESCRIPTION	:=	Amiga 500/1200 emulator
 APP_AUTHOR	:=	badda71
 ICON		:=	icon.png
 
