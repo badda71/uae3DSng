@@ -34,7 +34,7 @@ include $(DEVKITARM)/3ds_rules
 TARGET		:=	uae3DSng
 BUILD		:=	build
 # Explicit directory list (not `find`): every .c/.cpp/.s in these directories is built, except EXCLUDE_FILES below.
-SOURCES		:=	src src/3ds src/3ds/lhasa src/gp2x src/gp2x/menu src/menu src/m68k src/m68k/fame
+SOURCES		:=	src src/3ds src/3ds/lhasa src/gp2x src/gp2x/menu src/m68k src/m68k/fame
 DATA		:=	data
 META		:=	meta
 # UAE3DS_SDL/include/SDL: uae4all2 uses both <SDL.h> and <SDL/SDL.h> style includes

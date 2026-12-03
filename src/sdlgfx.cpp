@@ -164,7 +164,7 @@ void flush_block ()
 		/* Audio no longer paces the emulator on 3DS (see sound3ds.cpp), so this is a real frame
 		 * limiter: sleep until the next frame is due. Clamped so a wrong clock can never mean a long sleep. */
 		unsigned long now2 = read_processor_time();   /* log3ds_tick() may have used some of the idle time */
-		if(now2 < next_synctime && !nowSuperThrottle)
+		if(now2 < next_synctime)
 		{
 			unsigned long d = next_synctime - now2;
 			if (d > 2 * time_per_frame) d = 2 * time_per_frame;

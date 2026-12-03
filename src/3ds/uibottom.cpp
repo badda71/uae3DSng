@@ -171,9 +171,7 @@ extern int uae4all_keystate[256];
 extern int buttonstate[3];
 extern int lastmx, lastmy, newmousecounters;
 extern void record_key(int kc);
-int nowSuperThrottle = 0;               // "turbo" icon is shown while this is set
-static int uib_led_x0 = 320;            // left edge of the status LEDs; the turbo icon sits left of them
-static int uib_msg_on = 0;              // a message is covering the status bar (the turbo icon is hidden then)
+static int uib_msg_on = 0;              // a message is covering the status bar
 
 // touchpad tuning (uae3DS defaults)
 static int uib_max_tap_time = 250;
@@ -192,7 +190,6 @@ static DS3_Image kbd2_spr;
 static DS3_Image twistyup_spr;
 static DS3_Image twistydn_spr;
 static DS3_Image keymask_spr;
-static DS3_Image turbo_icon_spr;
 
 // dynamic sprites
 static DS3_Image statusbar_spr;
@@ -388,8 +385,6 @@ static void uib_repaint(void *param, int topupdated) {
 	drawImage(&background_spr, 0, 0, 0, 0, 0);
 
 	// statusbar
-	if (nowSuperThrottle && !uib_msg_on)
-		drawImage(&turbo_icon_spr, uib_led_x0 - TD_PAD - turbo_icon_spr.w, 0, 0, 0, 0);
 	drawImage(&statusbar_spr, 0, 0, 0, 0, 0);
 
 	// keyboard
@@ -490,7 +485,6 @@ void uib_init() {
 	bad |= loadImage(&kbd2_spr,		"romfs:/kbd2.png");
 	bad |= loadImage(&twistyup_spr,	"romfs:/twistyup.png");
 	bad |= loadImage(&twistydn_spr,	"romfs:/twistydn.png");
-	bad |= loadImage(&turbo_icon_spr,	"romfs:/turbo.png");
 	static const u8 mask_px[4] = {0x00, 0x00, 0x00, 0x80};
 	makeImage(&keymask_spr, mask_px, 1, 1, 0);
 	if (bad) log3ds("uib: %d image(s) from romfs failed to load (%s)\n", bad, SDL_GetError());
@@ -655,9 +649,8 @@ static void uib_statusbar_recalc()
 			for (i = 0; i < 4; i++) { s_tr[i] = gui_data.drive_track[i]; s_mo[i] = gui_data.drive_motor[i]; }
 
 			SDL_FillRect(statusbar_img, NULL, 0x00000000);
-			uib_led_x0 = show ? 320 - nl * TD_WIDTH + 4 : 320;
 			if (show) {
-				int x = uib_led_x0;
+				int x = 320 - nl * TD_WIDTH + 4;   // left edge of the status LEDs
 				uib_paint_led(x, 0x666666ff, idle);                                         x += TD_WIDTH;
 				uib_paint_led(x, s_pow ? ON_RGB_P : OFF_RGB_P, cur_fps);                    x += TD_WIDTH;
 				uib_paint_led(x, s_hd == HDLED_WRITE ? 0xff0000ff : s_hd == HDLED_READ ? 0x0000ffff : 0x000044ff, -1);

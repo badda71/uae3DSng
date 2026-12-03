@@ -35,7 +35,7 @@ platform layer of **uae3DS** (`badda71/uae3DS`: SDL 1.2 fork for 3DS, bottom-scr
 |---|---|
 | `input3ds.h/.cpp` | `PAD_*` = libctru HID masks (replaces `psp2_input.h`); `input3ds_button/axis` = look-alikes of `SDL_JoystickGetButton/Axis` reading hid; `N3DS_PollEvent` = 3DS version of Vita's `PSP2_PollEvent` (synthesizes the key events the gp2x menus expect while `inside_menu`); `input3ds_init` unbinds the SDL driver's default hid→key mapping so buttons are not typed into the Amiga |
 | `video3ds.h/.cpp` | `SDL_SetVideoModeScaling/Bilinear/Sync` (called by the Vita/Switch display code) on top of the fork's `N3DS_SetScalingDirect/N3DS_SetYOffset`. Converts the 960×544 destination rect to scale factors for the 400×240 top screen – **first approximation**, tune on hardware |
-| `uibottom.h/.cpp` | bottom screen (from uae3DS): background, status bar (drive/power LEDs with track number or fps, message line, turbo icon) and the touch keyboard (slides in/out, sticky Shift/Ctrl/Alt/Amiga keys); touching outside the keyboard is a synaptics-style touchpad (move, tap = click, double-tap-and-drag). Drawn by the SDL fork's video thread via `SDL_RequestCall`. Differences to uae3DS: the touchscreen is read with `hidTouchRead` once per emulated frame (not via the driver's SDL mouse events, which scale with the SDL surface size), keys go to `record_key()` as Amiga key codes, mouse motion/left button go to `lastmx/lastmy/buttonstate`, the keyboard slide is time based (no worker thread). `gui_set_message()` (a no-op upstream) feeds the message line. Not ported yet: `uae3ds.cpp` (button→key mapping UI, QR/wifi helpers), `autofire.cpp`, turbo toggle |
+| `uibottom.h/.cpp` | bottom screen (from uae3DS): background, status bar (drive/power LEDs with track number or fps, message line) and the touch keyboard (slides in/out, sticky Shift/Ctrl/Alt/Amiga keys); touching outside the keyboard is a synaptics-style touchpad (move, tap = click, double-tap-and-drag). Drawn by the SDL fork's video thread via `SDL_RequestCall`. Differences to uae3DS: the touchscreen is read with `hidTouchRead` once per emulated frame (not via the driver's SDL mouse events, which scale with the SDL surface size), keys go to `record_key()` as Amiga key codes, mouse motion/left button go to `lastmx/lastmy/buttonstate`, the keyboard slide is time based (no worker thread). `gui_set_message()` (a no-op upstream) feeds the message line. Not ported yet: `uae3ds.cpp` (button→key mapping UI, QR/wifi helpers), `autofire.cpp`, turbo toggle |
 
 Face buttons follow the physical position (as the Switch port does): A=circle(right), B=cross(bottom),
 X=triangle(top), Y=square(left). In menus A=confirm, B=back (Nintendo layout; Vita default is reversed).
@@ -57,7 +57,7 @@ X=triangle(top), Y=square(left). In menus A=confirm, B=back (Nintendo layout; Vi
   with `roms saves conf kickstarts thumbs tmp` created at start-up.
 * `zfile.cpp`: minizip include for 3DS. `menu_display.cpp`/`menu_config.cpp`: Switch shader set
   (none / sharp-bilinear / bilinear / point) used for 3DS. `SDL_ttf.h` includes removed (nothing calls `TTF_*`).
-* `Makefile`: explicit source list (dirs `src src/3ds src/gp2x src/gp2x/menu src/menu src/m68k
+* `Makefile`: explicit source list (dirs `src src/3ds src/gp2x src/gp2x/menu src/m68k
   src/m68k/fame`) with `EXCLUDE_FILES`; defines mirror rsn8887's Switch CMake minus SDL2/64-bit.
 * `romfs/data/`: `window.bmp` (the tile of the window pattern) and `colors.txt` (menu colours), the only files of uae4all2's menu graphics that the 3DS menu loads. The text fonts and
   backgrounds of the other ports (`text*.bmp`, `background*.bmp`, 327 KB), the pristine copy `upstream-data/` and the code that loaded them were removed in the release clean-up (git history).
@@ -429,7 +429,7 @@ generated startup sequence that runs `C:WHDLoad "<slave>" PRELOAD`). The first v
    marginal on New 3DS. Consider hiding/blocking those options on Old 3DS (`osIsNew3DS()`).
 4. **Bottom screen is not ported yet.** `uae3ds.cpp` and `autofire.cpp` (uae3DS) were removed from the tree in the release clean-up (git history has them). (The interim top-screen virtual keyboard `vkbd` was removed in round 5.) Dependencies of the uae3DS code that must be provided/adapted:
    * from uae3DS's own menu: `text_messagebox`/`MB_*`, `sdl_3dsbuttons buttons3ds[]`, `show_message(_str)`,
-     `write_text_full`/`FONT_*`/`ALIGN_*`/`menu_text_color`, `storeConfig`, `nowSuperThrottle`,
+     `write_text_full`/`FONT_*`/`ALIGN_*`/`menu_text_color`, `storeConfig`,
      `mainMenu_{max_tap_time,click_time,single_tap_timeout,max_double_tap_time,locked_drag_timeout,
      tap_and_drag_gesture,locked_drags}` (touchpad gestures), `gui_data` drive LEDs (check uae4all2 has it);
    * from the SDL fork (exported symbols, so `UAE3DS_SDL` must stay as is): `VideoSurface2`, `projection2`,

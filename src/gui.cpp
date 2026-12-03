@@ -383,8 +383,6 @@ static void goMenu(void)
 	exitmode=run_mainMenuGuichan();
 #else
 	init_text(0);
-	menu_raise();
-	
 	exitmode=run_mainMenu();
 #endif
 
@@ -393,8 +391,6 @@ static void goMenu(void)
 	notice_screen_contents_lost();
 	resume_sound();
 #ifndef USE_GUICHAN
-	if ((!(strcmp(prefs_df[0],uae4all_image_file0))) || ((!(strcmp(prefs_df[1],uae4all_image_file1)))))
-		menu_unraise();
 	quit_text();
 #endif
 	getChanges();

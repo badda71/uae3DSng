@@ -26,6 +26,5 @@ extern struct SDL_Surface *uib_font(void);   /* the 8x8 romfs font (1 bpp, 16 gl
 
 extern uikbd_key uikbd_keypos[];
 extern volatile int uib_must_redraw;   /* bit mask of enum uib_action */
-extern int nowSuperThrottle;         /* "turbo" icon on the status bar while set */
 
 #endif

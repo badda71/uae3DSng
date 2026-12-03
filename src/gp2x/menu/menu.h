@@ -49,8 +49,6 @@ int saveconfig(int general=0);
 int create_configfilename(char *dest, char *basename, int fromDir);
 
 void drawPleaseWait(void);
-void menu_raise(void);
-void menu_unraise(void);
 
 int run_mainMenu();
 int run_menuLoad(char *, int aLoadtype);

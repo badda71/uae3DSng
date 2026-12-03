@@ -13,7 +13,6 @@
 #include "zfile.h"
 #include "sound.h"
 #include <png.h>
-#include "fade.h"
 #include "xwin.h"
 #ifdef __3DS__
 #include "video3ds.h"
@@ -244,43 +243,6 @@ int save_thumb(int code,char *path)
 	return ret;
 }
 
-
-void menu_raise(void)
-{
-#if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
-	int i;
-	for(i=80;i>=0;i-=16)
-	{
-#if !defined(NO_SOUND) && defined(MENU_MUSIC)
-		Mix_VolumeMusic(MUSIC_VOLUME-(i<<1));
-#endif
-		text_draw_background();
-		fade16(text_screen,i);
-		text_flip();
-		SDL_Delay(10);
-	}
-#endif
-}
-
-void menu_unraise(void)
-{
-#if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
-	int i;
-	for(i=0;i<=80;i+=16)
-	{
-#if !defined(NO_SOUND) && defined(MENU_MUSIC)
-		Mix_VolumeMusic(MUSIC_VOLUME-(i<<1));
-#endif
-		text_draw_background();
-		fade16(text_screen,i);
-		text_flip();
-		SDL_Delay(10);
-	}
-	text_draw_background();
-	text_flip();
-	SDL_Delay(10);
-#endif
-}
 
 void text_draw_background()
 {
