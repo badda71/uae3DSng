@@ -258,7 +258,7 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   taken from `VERSION3DS`, i.e. the `VERSION_MAJOR/MINOR/MICRO` in the Makefile (micro is shown only if non-zero).
 * **Round 12 (display redesign).** The 400x240 top screen made Preset Width/Height, Displayed Lines, Vertical Position and Shader pointless, so they are gone from
   the Display menu (3DS only; the Vita/Switch code is untouched). The emulator now always renders the whole PAL window, 320x256 lores (`moveY` 18 = Amiga line 44
-  .. 299; `video3ds_fix_window()` forces the old preset/lines/width variables to that, also after loading a config), and the GPU places it (`src/3ds/video3ds.cpp`,
+  .. 299; *changed in Round 18: 320x286, lines 26..311, `moveY` 0*; `video3ds_fix_window()` forces the old preset/lines/width variables to that, also after loading a config), and the GPU places it (`src/3ds/video3ds.cpp`,
   `video3ds_apply_display()` -> `N3DS_SetScalingDirect`/`N3DS_SetYOffset`, so a change is instant and costs no re-render). *Mode*: **1:1** (default; sharp, the
   middle 240 of the 256 lines are visible), **Fit height** (256 lines = 94 %), **Fit width** (125 %, 192 lines visible), **Custom** (*Zoom* 50..200 %, 100 % = 1:1,
   *Vertical Pan* in screen pixels, 0 = centered, positive = picture lower, limited so that the picture's edge stays on the screen; always centered horizontally).
@@ -269,7 +269,7 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   (custom control set) is unchanged. Nothing in the port bound Start to Reset. Config file: three new lines `displaymode=`, `zoom=`, `vpan=` at the end (older
   files do not have them: 1:1, except an old fit-height file with >= 250 lines becomes Fit height); the old positional keys (`shader`, `presetModeId`, `moveX/Y`,
   `displayedLines`, `screenWidth`, `cutLeft/Right`) stay in the file but their values are ignored. The Guru banner is drawn on the first *visible* line
-  (`video3ds_visible_top()`); savestate thumbnails are the whole 320x256 window. Not reachable any more: lines outside the PAL window (overscan), hires. Also fixed:
+  (`video3ds_visible_top()`); savestate thumbnails are the whole render window (320x286 since Round 18). Not reachable any more: lines outside the render window, hires. Also fixed:
   the "Frameskip" label of the Display menu sat on top of the digits.
 * **Round 13 (Guru false positive, menu spacing).** A trackloader game (Shadow of the Beast, hardware log 13:02) "crashed" after minutes of play: the **Guru Meditation**
   banner appeared and the game's fire button (left mouse button) rebooted the Amiga. The game was alive all the time (50 fps, still loading from disk behind the
@@ -309,6 +309,15 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   explain it. The snapshot now walks `DosInfo->di_DevInfo` (nodes, types, names, `CYCLE` detection), prints the DOS packets waiting in the ports of the processes and
   the strings in the BCPL frame. (3) A1200 at 7 MHz crashes during the game with alert `$80000006` (CHK exception); `crashdiag_exception()` now logs the first 12
   bus/address error, divide-by-zero, CHK and TRAPV exceptions per run with PC, the code around it, registers and stack.
+* **Round 18 (Monkey Island 2 cut at the top).** MI2 starts its picture at line 33 on some screens (`DIWSTRT` vertical start `$21`; the logs of the other games show
+  line 29), the render window of Round 12 started at line 44, so the top 11 lines were never drawn: neither the pan nor Fit height could show them. The window is now
+  the whole area the core can draw, 320x286 = Amiga lines 26..311 (`DISPLAY_WIN_H` 286 = `GFXVIDINFO_HEIGHT`, `moveY` 0, so the first line is `minfirstline`; NTSC starts at 21).
+  Costs: the game surface is 320x286 (the SDL driver rounds the texture to 512x512 instead of 512x256: +256 KB linear memory, the per-frame texture conversion
+  covers twice the area, about +0.1 ms) and drawing 12 % more lines (about +0.07 ms of the ~20 ms a frame of a 14 MHz AGA game takes). **Fit height** now shows all
+  286 lines (84 %, was 94 % of 256); a game that stays inside the standard screen can use Custom with ~94 % and pan instead. **1:1** still shows the same 240 lines by default
+  (Amiga lines 52..291: *pan 0 is centered on the middle of the standard PAL screen*, `DISPLAY_CENTER_SHIFT` 3 lines below the middle of the area, so existing games look as
+  before), and the pan now reaches from the picture's top edge (line 26) at the top of the screen (+26 at 1:1) to its bottom edge (-20). Savestate thumbnails get the new
+  aspect (320:286). Old config files keep working (`vpan` 0 is the same position as before). Not done: following the game's own window automatically (`plffirstline`).
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 
