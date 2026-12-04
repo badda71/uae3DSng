@@ -902,19 +902,21 @@ int whd_uninstall(const char *root, const char *game, char *err, size_t err_size
 /* launch                                                                                                           */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/* WHDLoad looks for its Kickstart images under these names; the candidates are what people call the files. */
+/* WHDLoad looks for its Kickstart images under these names; the candidates are what people call the files. The first candidate
+   that exists in the Kickstart folder is used, so a file that already has the WHDLoad name wins over a generic name like
+   kick31.rom (which may well be another revision of 3.1: WHDLoad rejects those as "invalid kickstart image"). */
 typedef struct {
     const char *dest;
     const char *candidates[8];
 } KickAlias;
 
 static const KickAlias kick_aliases[] = {
-    { "kick33180.A500",     { "kick12.rom", "kick1.2.rom", "kick33180.A500", "amiga-os-120.rom", "kick120.rom", NULL } },
-    { "kick34005.A500",     { "kick13.rom", "kick1.3.rom", "kick34005.A500", "amiga-os-130.rom", "kick130.rom", NULL } },
-    { "kick37175.A500",     { "kick20.rom", "kick2.04.rom", "kick37175.A500", "amiga-os-204.rom", NULL } },
+    { "kick33180.A500",     { "kick33180.A500", "kick12.rom", "kick1.2.rom", "amiga-os-120.rom", "kick120.rom", NULL } },
+    { "kick34005.A500",     { "kick34005.A500", "kick13.rom", "kick1.3.rom", "amiga-os-130.rom", "kick130.rom", NULL } },
+    { "kick37175.A500",     { "kick37175.A500", "kick20.rom", "kick2.04.rom", "amiga-os-204.rom", NULL } },
     { "kick37350.A600",     { "kick37350.A600", "kick205.rom", "kick2.05.rom", "amiga-os-205-a600.rom", NULL } },
     { "kick39106.A1200",    { "kick39106.A1200", "kick30.rom", "kick3.0.rom", "amiga-os-300-a1200.rom", NULL } },
-    { "kick40068.A1200",    { "kick31.rom", "kick3.1.rom", "kick40068.A1200", "amiga-os-310-a1200.rom", "kick310.rom",
+    { "kick40068.A1200",    { "kick40068.A1200", "kick31.rom", "kick3.1.rom", "amiga-os-310-a1200.rom", "kick310.rom",
                               NULL } },
     { "kick40063.A600",     { "kick40063.A600", "amiga-os-310-a600.rom", NULL } },
     { "kick40068.A4000",    { "kick40068.A4000", "amiga-os-310-a4000.rom", NULL } },
@@ -924,10 +926,58 @@ static const KickAlias kick_aliases[] = {
     { NULL, { NULL } }
 };
 
-static void deploy_if_missing(const char *src, const char *dst)
+static int files_equal(const char *a, const char *b)
+{
+    if (file_size(a) != file_size(b))
+        return 0;
+    FILE *fa = fopen(a, "rb");
+    FILE *fb = fopen(b, "rb");
+    char *buf = (char *)malloc(2 * IO_BUFFER_SIZE);
+    int equal = fa && fb && buf;
+    while (equal) {
+        size_t na = fread(buf, 1, IO_BUFFER_SIZE, fa);
+        size_t nb = fread(buf + IO_BUFFER_SIZE, 1, IO_BUFFER_SIZE, fb);
+        if (na != nb || memcmp(buf, buf + IO_BUFFER_SIZE, na) != 0)
+            equal = 0;
+        else if (na == 0)
+            break;
+    }
+    free(buf);
+    if (fa)
+        fclose(fa);
+    if (fb)
+        fclose(fb);
+    return equal;
+}
+
+#if !defined(__3DS__) || defined(DIAG3DS)               /* only the log lines use it */
+static unsigned crc32_file(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    unsigned crc = 0xffffffffu;
+    unsigned char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        for (size_t i = 0; i < n; i++) {
+            crc ^= buf[i];
+            for (int k = 0; k < 8; k++)
+                crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+        }
+    fclose(f);
+    return ~crc;
+}
+#endif
+
+/* The file in the user's Kickstart folder is the authority: it is copied when the one in DEVS:Kickstarts is missing or
+   differs (same size is not enough: all Kickstart 3.1 images are 512 KB, and a copy made from another file earlier must not stay). */
+static void deploy_file(const char *src, const char *dst)
 {
     long s = file_size(src);
-    if (s <= 0 || file_size(dst) == s)
+    if (s <= 0)
+        return;
+    if (file_size(dst) == s && files_equal(src, dst))
         return;
     if (copy_file(src, dst))
         WHD_LOG("whdload: copied %s -> %s", src, dst);
@@ -979,7 +1029,9 @@ static void deploy_kickstarts(const char *root, const char *kick_dir)
             char src[MAX_PATH_LEN];
             snprintf(src, sizeof(src), "%s/%s", kick_dir, kick_aliases[i].candidates[c]);
             if (file_size(src) > 0) {
-                deploy_if_missing(src, dst);
+                deploy_file(src, dst);
+                WHD_LOG("whdload: Kickstart %s <- %s: %ld bytes, crc32 %08x", kick_aliases[i].dest, kick_aliases[i].candidates[c],
+                        file_size(dst), crc32_file(dst));
                 break;
             }
         }
@@ -994,7 +1046,7 @@ static void deploy_kickstarts(const char *root, const char *kick_dir)
             char src[MAX_PATH_LEN], dst[MAX_PATH_LEN];
             snprintf(src, sizeof(src), "%s/%s", kick_dir, e->d_name);
             snprintf(dst, sizeof(dst), "%s/%s", dst_dir, e->d_name);
-            deploy_if_missing(src, dst);
+            deploy_file(src, dst);
         }
     }
     closedir(d);

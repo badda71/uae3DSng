@@ -30,6 +30,7 @@ Legend for the *Removing it* column (only if the diagnostics are ever deleted fo
 | A13 | Audio statistics (`log_stats`, `st_*` counters) and a 300 ms pause after opening the DSP that only served the statistics | `src/3ds/sound3ds.cpp` | delete the `SND_STAT(...)` calls, `log_stats`, and the `svcSleepThread` block in `dsp_open()` |
 | A14 | Menu frame timing (`menu_st_*`, `menu_log_stats`, `MENU_CLOCK`) | `src/gp2x/menu/menu.cpp`, `menu_helper.cpp`, `menu.h` | delete the blocks |
 | A15 | `newhdf:` log lines of "Create new HD file..." (3 `log3ds` calls) | `src/gp2x/menu/menu_newhdf.cpp` | delete the `log3ds` lines (and the `log3ds.h` include) |
+| A16 | `whdload: Kickstart <name> <- <source>: <size> bytes, crc32 ...` log line for every image that is deployed (`crc32_file()` only exists in diagnostics builds) | `src/3ds/whdload3ds.cpp` (`deploy_kickstarts`) | delete the `WHD_LOG` line and `crc32_file()` |
 
 ## B. Diagnostics that touch the emulated machine (remove with extra care, they change behaviour or speed)
 
@@ -73,3 +74,4 @@ may be missing. Diagnostics build (`-DDIAG3DS`) against the old code: nothing bu
 * 2026-11-25: snapshot v3: DOS device list walk with cycle detection, pending DOS packets of the handlers, BCPL frame strings, exception log (`crashdiag_exception`, hook in `famec.cpp`).
 * 2026-11-29: release clean-up: `DIAG3DS` gating audited per file (see "Checking the gating" above); the 3DS menu drawing had wrongly been put under `DIAG3DS` and was fixed in `38bc41a`.
 * 2026-12-04: A15 (log lines of "Create new HD file...").
+* 2026-12-05: A16 (Kickstart checksum log line of the WHDLoad installer).

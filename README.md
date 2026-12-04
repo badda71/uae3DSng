@@ -28,10 +28,12 @@ One big file is written at full speed and opened once. On the SD card, under `3d
 * `whdload/C/WHDLoad` – the WHDLoad program. If you have none there, the copy built into the app (WHDLoad 20.1, `romfs/whdload`) is put there when you
   start a game; a file you put there yourself is never replaced (use it for another version; delete it to get the built-in one back).
   WHDLoad is © Bert Jahn, all rights reserved, see `romfs/whdload/WHDLoad-NOTICE.txt`.
-* `kickstarts/` – your Kickstart ROMs as for floppies. The ones WHDLoad needs are copied to `whdload/Devs/Kickstarts` under their WHDLoad names on the first
-  start (`kick13.rom` → `kick34005.A500`, `kick31.rom` → `kick40068.A1200`, ...), together with any `.rtb`, `.pat` and `.key` files found there.
+* `kickstarts/` – your Kickstart ROMs as for floppies. The ones WHDLoad needs are copied to `whdload/Devs/Kickstarts` under their WHDLoad names at every start
+  (`kick13.rom` → `kick34005.A500`, `kick31.rom` → `kick40068.A1200`, ...), together with any `.rtb`, `.pat` and `.key` files found there. A file that already has the WHDLoad name
+  (`kick40068.A1200`) is used in preference to a generic name (`kick31.rom`, which may be another revision of 3.1: WHDLoad then says "invalid kickstart image"), and a copy that
+  differs from the file in `kickstarts/` is replaced.
   The Kickstart relocation tables WHDLoad needs for those ROMs (`kick34005.A500.RTB` and friends, © Bert Jahn like WHDLoad, see `romfs/whdload/WHDLoad-NOTICE.txt`)
-  are built into the app (`romfs/whdload/Kickstarts`) and copied to `whdload/Devs/Kickstarts` when missing; a table of your own with another size replaces the built-in one.
+  are built into the app (`romfs/whdload/Kickstarts`) and copied to `whdload/Devs/Kickstarts` when missing; a table of your own in `kickstarts/` replaces the built-in one.
   The Kickstart ROMs themselves are not included, you have to supply them.
 * WHDLoad games need the A1200 setup (Kickstart 3.1, 2 MB chip, 4 MB fast RAM, AGA): put `kick31.rom` into `kickstarts/`. Kickstart 1.2/1.3 (the A500 preset) does not mount the game disk, so when you start
   a game with such a setup, the settings are switched to the A1200 setup automatically (and you are told). A Kickstart from 2.0 on is left as you set it.

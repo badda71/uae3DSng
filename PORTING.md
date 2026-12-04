@@ -329,6 +329,15 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   selector does. Nothing is mounted before the next reset. Host-tested (`tools/whdload_test/ofs_host_test.cpp`, independent checker, ASan/UBSan): 100 KB .. 1000 MB, progress calls, cancel
   (file gone), too small, bad path, long names. **Not verified on hardware**: the menu, the keyboard, the progress screen, the write speed of a big size, and that the volume shows up on the Workbench.
   The message box helper of the WHDLoad screen is `menu_box()` now (shared).
+* **Round 20 (Pinball Illusions AGA: "invalid kickstart image 'devs:kickstarts/kick40068.a1200'").** WHDLoad rejects a Kickstart image whose checksum does not match the one it knows for that
+  file name. The installer (`deploy_kickstarts()` in `whdload3ds.cpp`) chose the *first existing* of the aliases `kick31.rom`, `kick3.1.rom`, `kick40068.A1200`, ... for `kick40068.A1200`,
+  so a generic `kick31.rom` (the one the emulator itself needs for the A1200 setup, and there are several 3.1 ROMs: A500/A600 40.63, A1200 40.68, A4000 40.68) won over a file that already had the
+  WHDLoad name; and `deploy_if_missing()` skipped the copy whenever the destination had the same *size* (all 3.1 images are 512 KB), so a copy made from the wrong file stayed for ever. Now the WHDLoad
+  name is the first candidate for every image, and the copy is compared by content and replaced when it differs (`deploy_file()`; the same for the `.rtb/.pat/.key` files of the Kickstart
+  folder: the user's folder is the authority; the built-in tables are still only copied when missing). Diagnostics builds log `whdload: Kickstart kick40068.A1200 <- <source>: <size> bytes, crc32 <crc>`
+  for every image at every start. Host-tested (exact name wins, a stale same-size copy is replaced, a change of the generic file is followed, a 300 KB file differing in the last byte); the new
+  tests fail against the old code. **Not verified on hardware**, and it only helps if the file that WHDLoad was given really was the wrong one: if the log shows `kick40068.A1200 <- kick40068.A1200` and WHDLoad
+  still complains, the ROM itself is not the 3.1 A1200 image WHDLoad knows (an encrypted Cloanto/Amiga Forever image needs its `rom.key` next to it) or something is wrong when WHDLoad reads it.
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 

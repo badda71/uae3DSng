@@ -199,6 +199,39 @@ static void unit_tests(const std::string &work)
     CHECK(whd_prepare_launch(root3.c_str(), "g", kd3.c_str(), nullptr, nullptr, err, sizeof err));  /* idempotent */
     CHECK(slurp(root3 + "/Devs/Kickstarts/kick34005.A500.RTB") == "the-users-own-table");
     whd_builtin_kickstarts = nullptr;
+
+    /* Kickstart images: a file that already has the WHDLoad name wins over a generic name (kick31.rom may be another revision of
+       3.1: "invalid kickstart image"), and a stale copy of the same size but other content is replaced */
+    {
+        std::string kd4 = work + "/kicks4", root4 = work + "/fake4";
+        mkdir(kd4.c_str(), 0777);
+        mkdir(root4.c_str(), 0777);
+        mkdir((root4 + "/Devs").c_str(), 0777);
+        mkdir((root4 + "/Devs/Kickstarts").c_str(), 0777);
+        write_file(root4 + "/g.hdf", "img");
+        write_file(root4 + "/g.whd", "slave=G.slave\n");
+        write_file(kd4 + "/kick31.rom", "AAAAAAAA");                                  /* generic name: some other 3.1 */
+        write_file(kd4 + "/kick40068.A1200", "BBBBBBBB");                             /* the exact WHDLoad name, same size */
+        write_file(root4 + "/Devs/Kickstarts/kick40068.A1200", "AAAAAAAA");           /* what an earlier start copied from kick31.rom */
+        CHECK(whd_prepare_launch(root4.c_str(), "g", kd4.c_str(), nullptr, nullptr, err, sizeof err));
+        CHECK(slurp(root4 + "/Devs/Kickstarts/kick40068.A1200") == "BBBBBBBB");
+        CHECK(whd_prepare_launch(root4.c_str(), "g", kd4.c_str(), nullptr, nullptr, err, sizeof err));   /* idempotent */
+        CHECK(slurp(root4 + "/Devs/Kickstarts/kick40068.A1200") == "BBBBBBBB");
+        /* without the exact name the generic one is used, and follows a change of its content */
+        remove((kd4 + "/kick40068.A1200").c_str());
+        CHECK(whd_prepare_launch(root4.c_str(), "g", kd4.c_str(), nullptr, nullptr, err, sizeof err));
+        CHECK(slurp(root4 + "/Devs/Kickstarts/kick40068.A1200") == "AAAAAAAA");
+        write_file(kd4 + "/kick31.rom", "CCCCCCCC");
+        CHECK(whd_prepare_launch(root4.c_str(), "g", kd4.c_str(), nullptr, nullptr, err, sizeof err));
+        CHECK(slurp(root4 + "/Devs/Kickstarts/kick40068.A1200") == "CCCCCCCC");
+        /* a bigger file (more than one read chunk) that differs only in its last byte */
+        std::string big(300000, 'x'), big2 = big;
+        big2[big2.size() - 1] = 'y';
+        write_file(kd4 + "/kick40068.A1200", big2.c_str());
+        write_file(root4 + "/Devs/Kickstarts/kick40068.A1200", big.c_str());
+        CHECK(whd_prepare_launch(root4.c_str(), "g", kd4.c_str(), nullptr, nullptr, err, sizeof err));
+        CHECK(slurp(root4 + "/Devs/Kickstarts/kick40068.A1200") == big2);
+    }
     printf("  unit tests done, %d failure(s) so far\n", g_fail);
 }
 
