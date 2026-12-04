@@ -61,7 +61,9 @@ struct OfsImage {
     uint32_t days, mins, ticks;             /* "now", for the root block */
 
     FILE *f;
-    int failed, finished;
+    int failed, finished, cancelled;
+    ofs_progress_fn progress;
+    void *progress_user;
     uint32_t pos;                           /* next block to be written */
     uint8_t *out;
     uint32_t out_used;
@@ -628,6 +630,10 @@ static int flush_out(OfsImage *img)
         if (fwrite(img->out, 1, bytes, img->f) != bytes)
             img->failed = 1;
         img->out_used = 0;
+        if (!img->failed && img->progress && img->progress(img->progress_user, img->pos, img->N)) {
+            img->failed = 1;
+            img->cancelled = 1;
+        }
     }
     return !img->failed;
 }
@@ -782,7 +788,7 @@ int ofs_finish(OfsImage *img, char *err, size_t err_size)
         fill_to(img, img->N);
         flush_out(img);
         if (img->failed) {
-            seterr(err, err_size, "Cannot write the image file (SD card full?)");
+            seterr(err, err_size, img->cancelled ? "Cancelled" : "Cannot write the image file (SD card full?)");
             ok = 0;
         }
     }
@@ -792,5 +798,57 @@ int ofs_finish(OfsImage *img, char *err, size_t err_size)
     }
     img->f = NULL;
     img->finished = ok;
+    return ok;
+}
+
+void ofs_set_progress(OfsImage *img, ofs_progress_fn fn, void *user)
+{
+    if (img) {
+        img->progress = fn;
+        img->progress_user = user;
+    }
+}
+
+int ofs_create_empty(const char *file_path, const char *volume_name, uint64_t bytes, ofs_progress_fn progress, void *user,
+                     char *err, size_t err_size)
+{
+    /* the image is the free space plus the file system's own blocks (bitmap, root), rounded up to whole cylinders: ask for
+       the whole size first, then take the excess off */
+    uint64_t spare = bytes;
+    OfsImage *img = NULL;
+    for (int pass = 0; pass < 6 && !img; pass++) {
+        img = ofs_new(volume_name);
+        if (!img) {
+            seterr(err, err_size, "Out of memory");
+            return 0;
+        }
+        if (!ofs_layout(img, spare, err, err_size)) {
+            ofs_free(img);
+            return 0;
+        }
+        uint64_t have = ofs_image_bytes(img);
+        if (have > bytes) {
+            uint64_t over = ((have - bytes) + 16383) & ~(uint64_t)16383;
+            ofs_free(img);
+            img = NULL;
+            if (over >= spare) {
+                seterr(err, err_size, "The drive is too small");
+                return 0;
+            }
+            spare -= over;
+        }
+    }
+    if (!img) {
+        seterr(err, err_size, "Internal error: cannot size the drive");
+        return 0;
+    }
+    ofs_set_progress(img, progress, user);
+    int ok = ofs_begin_write(img, file_path, err, err_size);
+    if (ok) {
+        ok = ofs_finish(img, err, err_size);
+        if (!ok)
+            remove(file_path);              /* a half written drive is useless (ofs_finish has closed it already) */
+    }
+    ofs_free(img);
     return ok;
 }

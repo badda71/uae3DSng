@@ -69,6 +69,17 @@ int ofs_finish(OfsImage *img, char *err, size_t err_size);
 /* Close the file without finishing it (error path). */
 void ofs_abort(OfsImage *img);
 
+/* Optional progress report while the image is written (also while the free space is filled in by ofs_finish): called about every
+   64 KB with the number of blocks written and the total. Return non-zero to cancel: ofs_finish then fails with err "Cancelled". */
+typedef int (*ofs_progress_fn)(void *user, uint32_t blocks_done, uint32_t blocks_total);
+void ofs_set_progress(OfsImage *img, ofs_progress_fn fn, void *user);
+
+/* A new, empty, already formatted volume as one file: no files on it, all the room free (for "create a new hard drive").
+   The file is at most `bytes` long (a few KB less: whole cylinders, the file system's own blocks come out of it) and is removed
+   again when writing fails or is cancelled. Needs at least about 100 KB. Returns 1 / 0 (err = message). */
+int ofs_create_empty(const char *file_path, const char *volume_name, uint64_t bytes, ofs_progress_fn progress, void *user,
+                     char *err, size_t err_size);
+
 /* Exposed for the tests */
 unsigned ofs_name_hash(const char *name, size_t len);   /* 0..71 */
 uint32_t ofs_unix_to_days(long unix_time, uint32_t *mins, uint32_t *ticks);

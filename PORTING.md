@@ -318,6 +318,17 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   (Amiga lines 52..291: *pan 0 is centered on the middle of the standard PAL screen*, `DISPLAY_CENTER_SHIFT` 3 lines below the middle of the area, so existing games look as
   before), and the pan now reaches from the picture's top edge (line 26) at the top of the screen (+26 at 1:1) to its bottom edge (-20). Savestate thumbnails get the new
   aspect (320:286). Old config files keep working (`vpan` 0 is the same position as before). Not done: following the game's own window automatically (`plffirstline`).
+* **Round 19 (new, empty hard drive).** Memory and Disk Options got **"Create new HD file..."** (`src/gp2x/menu/menu_newhdf.cpp`; the window of that menu is 32 rows high now to make room for the
+  line, which is two lines apart from the next like all the others). The work is `ofs_create_empty()` in `src/3ds/ofs_image.cpp`: the OFS writer of the WHDLoad installer with no files and
+  all the room free, i.e. a formatted, empty `DOS\0` volume (boot block, root block, bitmap, geometry 32 sectors x 1 surface as for every image), at most the requested size (the file system's own
+  blocks come out of it and the size is a whole number of cylinders: 10 MB gives a file 10 MB minus a few KB), removed again when cancelled or failed. New in the writer: `ofs_set_progress()`
+  (called every 64 KB while writing; a non-zero return cancels, `ofs_finish` then reports "Cancelled"). The menu: size 10 / 20 / 50 / 100 / 200 / 500 / 1000 MB (stays below 1 GiB: from 1 GiB
+  `make_hard_file_cfg_line()` switches the hard file to 2 surfaces, for which the root block would be at the wrong place), volume name from the system keyboard (printable ASCII, `:` and `/`
+  become `_`, at most 30 characters), file `sdmc:/3ds/uae3DSng/hdf/<name>.hdf` (`<name>_2.hdf`, ... if it exists), checks the free room of the SD card first (`FSUSER_GetSdmcArchiveResource`,
+  `src/3ds/sdspace3ds.cpp`), progress screen with B = cancel, then the path with the geometry in front goes into the first free HD file line (the one selected last when all four are used), like the file
+  selector does. Nothing is mounted before the next reset. Host-tested (`tools/whdload_test/ofs_host_test.cpp`, independent checker, ASan/UBSan): 100 KB .. 1000 MB, progress calls, cancel
+  (file gone), too small, bad path, long names. **Not verified on hardware**: the menu, the keyboard, the progress screen, the write speed of a big size, and that the volume shows up on the Workbench.
+  The message box helper of the WHDLoad screen is `menu_box()` now (shared).
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 

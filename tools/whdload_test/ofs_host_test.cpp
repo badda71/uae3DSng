@@ -223,6 +223,72 @@ int main(int argc, char **argv)
         if (ok) { CHECK(r.bitmap_ext_blocks == 2); CHECK(r.files["x"] == s.data); }
     }
 
+    /* ---- ofs_create_empty: "create a new hard drive" (empty, formatted, at most the requested size, progress, cancel) */
+    {
+        struct Prog { uint32_t calls = 0, last = 0, total = 0; int cancel_at = -1; bool monotonic = true; };
+        auto cb = [](void *u, uint32_t done, uint32_t total) -> int {
+            Prog *p = (Prog *)u;
+            if (done < p->last || done > total) p->monotonic = false;
+            p->last = done; p->total = total; p->calls++;
+            return p->cancel_at >= 0 && (int)p->calls >= p->cancel_at;
+        };
+        const uint64_t sizes[] = { 100 * 1024, 1000 * 1024, 1 << 20, 10ull << 20, 20ull << 20, 100ull << 20, 400ull << 20 };
+        for (uint64_t sz : sizes) {
+            char err[200] = "";
+            std::string f = work + "/new.hdf";
+            Prog pr;
+            bool ok = ofs_create_empty(f.c_str(), "Work", sz, cb, &pr, err, sizeof err);
+            CHECK(ok);
+            if (!ok) { fprintf(stderr, "create_empty %llu: %s\n", (unsigned long long)sz, err); continue; }
+            struct stat st; CHECK(stat(f.c_str(), &st) == 0);
+            CHECK((uint64_t)st.st_size <= sz && (uint64_t)st.st_size + 65536 > sz);          /* never bigger, at most 64 KB smaller */
+            OfsRead r; OfsChecker chk; std::string e;
+            bool good = chk.run(f, r, e);
+            CHECK(good);
+            if (!good) fprintf(stderr, "create_empty %llu: CHECKER: %s\n", (unsigned long long)sz, e.c_str());
+            else {
+                CHECK(r.volname == "Work" && r.files.empty() && r.dirs.empty());
+                CHECK((uint64_t)r.nblocks * 512 == (uint64_t)st.st_size && r.nblocks % 32 == 0);
+                CHECK(r.free_blocks > 0 && (uint64_t)r.free_blocks * 512 + 4096 + (uint64_t)r.nblocks / 100 * 512 > (uint64_t)st.st_size - 65536);
+            }
+            CHECK(pr.monotonic && pr.calls >= 1 && pr.last == pr.total && pr.total == (uint32_t)(st.st_size / 512));
+            if (sz >= (10ull << 20)) CHECK(pr.calls >= (uint32_t)(sz / 65536) - 2);          /* about every 64 KB */
+            unlink(f.c_str());
+        }
+        /* a 1000 MB drive (the biggest the menu offers) stays below 1 GiB, where the emulator's geometry is 32x1 */
+        {
+            char err[200] = "";
+            std::string f = work + "/big.hdf";
+            CHECK(ofs_create_empty(f.c_str(), "Big", 1000ull << 20, nullptr, nullptr, err, sizeof err));
+            struct stat st; CHECK(stat(f.c_str(), &st) == 0 && (uint64_t)st.st_size <= (1000ull << 20) && st.st_size < 1073741824);
+            OfsRead r; OfsChecker chk; std::string e;
+            CHECK(chk.run(f, r, e) && r.volname == "Big" && r.files.empty());
+            unlink(f.c_str());
+        }
+        /* cancel: error "Cancelled", the half written file is gone */
+        {
+            char err[200] = "";
+            std::string f = work + "/cancel.hdf";
+            Prog pr; pr.cancel_at = 5;
+            CHECK(!ofs_create_empty(f.c_str(), "Work", 20ull << 20, cb, &pr, err, sizeof err));
+            CHECK(strcmp(err, "Cancelled") == 0 && pr.calls == 5);
+            CHECK(access(f.c_str(), F_OK) != 0);
+        }
+        /* too small, bad path (an existing file elsewhere must stay untouched), long volume name is cut */
+        {
+            char err[200] = "";
+            std::string f = work + "/small.hdf";
+            CHECK(!ofs_create_empty(f.c_str(), "Work", 4096, nullptr, nullptr, err, sizeof err));
+            CHECK(access(f.c_str(), F_OK) != 0);
+            CHECK(!ofs_create_empty((work + "/no/such/dir/x.hdf").c_str(), "Work", 1 << 20, nullptr, nullptr, err, sizeof err));
+            f = work + "/long.hdf";
+            CHECK(ofs_create_empty(f.c_str(), "ThisVolumeNameIsMuchLongerThanThirtyCharacters", 1 << 20, nullptr, nullptr, err, sizeof err));
+            OfsRead r; OfsChecker chk; std::string e;
+            CHECK(chk.run(f, r, e) && r.volname.size() == 30);
+            unlink(f.c_str());
+        }
+    }
+
     /* ---- error handling */
     {
         char err[200];

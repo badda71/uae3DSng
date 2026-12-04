@@ -97,8 +97,9 @@ static int find_game(const char *name)
 /* messages                                                                                                         */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-/* Wrapped text in a box. A message waits for A or B. A question (ask = 1) returns 1 for A (yes) and 0 for B (no). */
-static int whd_box(const char *title, const char *text, int ask)
+/* Wrapped text in a box. A message waits for A or B. A question (ask = 1) returns 1 for A (yes) and 0 for B (no).
+ * Also used by the "Create new HD file" screen (menu_newhdf.cpp). */
+int menu_box(const char *title, const char *text, int ask)
 {
     const int width = 34;
     char lines[10][48];
@@ -160,12 +161,12 @@ static int whd_box(const char *title, const char *text, int ask)
 
 static void whd_message_box(const char *title, const char *text)
 {
-    whd_box(title, text, 0);
+    menu_box(title, text, 0);
 }
 
 static int whd_confirm_box(const char *title, const char *text)
 {
-    return whd_box(title, text, 1);
+    return menu_box(title, text, 1);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -261,7 +262,7 @@ static int launch_game(const char *game)
     if (kick_needed >= 0 && kick_needed < 6 &&
         !whd_kickstart_present(WHD_KICKSTART_DIR, kickstarts_rom_names[kick_needed], "kick.rom")) {
         char msg[300];
-        /* no explicit line breaks: whd_box wraps the text itself */
+        /* no explicit line breaks: menu_box wraps the text itself */
         if (need_a1200)
             snprintf(msg, sizeof(msg), "WHDLoad games need Kickstart 3.1, but %s is missing. Copy it to %s",
                      kickstarts_rom_names[kick_needed], WHD_KICKSTART_DIR);

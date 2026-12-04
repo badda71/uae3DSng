@@ -60,6 +60,7 @@ enum {
 	MENUDISK_BOOTHD,
 	MENUDISK_HDDIR,
 	MENUDISK_HDFILE,
+	MENUDISK_NEWHDF,
 	MENUDISK_WHDLOAD,
 	MENUDISK_SAVEHDCONF,
 	MENUDISK_FLOPPYSPEED,
@@ -91,7 +92,7 @@ static void draw_memDiskMenu(int c)
 	r.x=80-64; r.y=0; r.w=110+64+64; r.h=240;
 
 	text_draw_background();
-	text_draw_window(2,2,40,30,text_str_memdisk_title);
+	text_draw_window(2,2,40,32,text_str_memdisk_title);
 	
 	if ((menuMemDisk == 0)&&(c==MENUDISK_RETURNMAIN)&&(bb))
 		write_text_inv(3, menuLine, "Return to main menu");
@@ -305,6 +306,13 @@ static void draw_memDiskMenu(int c)
 	
 	menuLine += 2;
 
+	if ((c==MENUDISK_NEWHDF)&&(bb))
+		write_text_inv(3, menuLine, "Create new HD file...");
+	else
+		write_text(3, menuLine, "Create new HD file...");
+
+	menuLine += 2;
+
 	if ((c==MENUDISK_WHDLOAD)&&(bb))
 		write_text_inv(3, menuLine, "WHDLoad Games (.lha)...");
 	else
@@ -476,7 +484,7 @@ static int key_memDiskMenu(int *c)
 			if (menuMemDisk==MENUDISK_RETURNMAIN) menuMemDisk=MENUDISK_END - 1;
 			else if (menuMemDisk==MENUDISK_HDFILE && current_hdf>0) 
 					current_hdf--;
-			else if (menuMemDisk==MENUDISK_WHDLOAD)
+			else if (menuMemDisk==MENUDISK_NEWHDF)
 			{
 				current_hdf=3;
 				menuMemDisk=MENUDISK_HDFILE;
@@ -602,6 +610,18 @@ static int key_memDiskMenu(int *c)
 						uae4all_hard_file2[0] = '\0';
 					else if (current_hdf==3)
 						uae4all_hard_file3[0] = '\0';
+				}
+				break;
+			case MENUDISK_NEWHDF:
+				if (hit0)
+				{
+					/* the first free HD file slot; when all four are used, the one that was selected last is replaced */
+					char *files[4] = { uae4all_hard_file0, uae4all_hard_file1, uae4all_hard_file2, uae4all_hard_file3 };
+					int slot = current_hdf;
+					for (int s = 0; s < 4; s++)
+						if (files[s][0] == '\0') { slot = s; break; }
+					if (run_createHdf(slot))
+						current_hdf = slot;
 				}
 				break;
 			case MENUDISK_WHDLOAD:

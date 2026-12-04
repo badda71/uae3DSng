@@ -59,6 +59,8 @@ int run_menuControls();
 int run_menuDisplay();
 int run_menuMemDisk();
 int run_menuWhdload(void);
+int run_createHdf(int slot);              /* "Create new HD file...": 1 = a new empty drive is in HD file slot 0..3 (menu_newhdf.cpp) */
+int menu_box(const char *title, const char *text, int ask);   /* wrapped text in a box; ask = 1: A = yes (returns 1), B = no */
 void update_display();
 #ifdef USE_GUICHAN
 int run_mainMenuGuichan();

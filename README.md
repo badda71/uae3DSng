@@ -51,6 +51,17 @@ One big file is written at full speed and opened once. On the SD card, under `3d
   CPU/chipset/memory/Kickstart settings are kept (except the automatic switch from Kickstart 1.x to the A1200 setup described above), so pick the machine the game
   needs before you start it. Hard file 0 is overwritten by this.
 
+## New, empty hard drive
+
+*Memory and Disk Options → "Create new HD file..."* makes a new, empty, **already formatted** hard drive on the SD card, so you do not have to partition or format anything on the Amiga.
+Pick a **size** (10, 20, 50, 100, 200, 500 or 1000 MB) and the **volume name** (the 3DS keyboard asks; it is the name of the disk on the Amiga, e.g. `Work:`), then *Create*. The drive
+is the file `3ds/uae3DSng/hdf/<volume name>.hdf` (a number is added to the file name if that file already exists: an existing drive is never overwritten) and goes into the first free
+*HD File* line (when all four are used, into the one you selected last). Writing it takes a while on a big size (the SD card sets the speed): the progress screen has **B = cancel**,
+and a cancelled or failed drive is deleted again. The SD card must have room for the whole file.
+
+The drive is there after the next reset. *Boot HD* must not be *off* (*Dir* or *File1*), and like the WHDLoad games the drive needs Kickstart 2.0 or newer to be mounted (the A1200 setup).
+It is an OFS volume, the same kind of image as the WHDLoad games, and can be used with any Amiga tool.
+
 ## Credits
 
 * [UAE4All2](https://github.com/rsn8887/uae4all2) (rsn8887's Vita/Switch fork of Chui's UAE4All, GPL, see `COPYING.uae4all2`) is the emulator; the 68k core is FAME.
