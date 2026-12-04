@@ -493,6 +493,8 @@ int run_menuWhdload(void)
     }
     int sel = 0, top = 0;
     int result = 0;
+    int held = 0;                                   /* the direction key that is held down (0 = none): it repeats, like in the other menus */
+    Uint32 held_since = 0, last_move = 0;
 
     SDL_Event ev;
     SDL_Delay(150);
@@ -502,10 +504,15 @@ int run_menuWhdload(void)
     for (;;) {
         draw_list(sel, top);
         int hit0 = 0, hit1 = 0, hit2 = 0, del = 0, up = 0, down = 0, left = 0, right = 0, fav = 0, opts = 0;
+        int repeating = 0;                          /* up/down come from the key repeat: no wrapping around at the ends */
+        Uint32 now = SDL_GetTicks();
         while (SDL_PollEvent(&ev) > 0) {
             if (ev.type == SDL_QUIT)
                 hit1 = 1;
-            else if (ev.type == SDL_KEYDOWN) {
+            else if (ev.type == SDL_KEYUP) {
+                if (ev.key.keysym.sym == held)
+                    held = 0;
+            } else if (ev.type == SDL_KEYDOWN) {
                 uae4all_play_click();
                 switch (ev.key.keysym.sym) {
                 case SDLK_UP:       up = 1; break;
@@ -520,13 +527,28 @@ int run_menuWhdload(void)
                 case SDLK_RSHIFT:   opts = 1; break;                                                            /* L */
                 default: break;
                 }
+                if (ev.key.keysym.sym == SDLK_UP || ev.key.keysym.sym == SDLK_DOWN ||
+                    ev.key.keysym.sym == SDLK_LEFT || ev.key.keysym.sym == SDLK_RIGHT) {
+                    held = ev.key.keysym.sym;
+                    held_since = last_move = now;
+                } else {
+                    held = 0;
+                }
             }
+        }
+        if (held && now - held_since > MENU_MIN_HOLDING_TIME && now - last_move > MENU_MOVE_DELAY) {
+            last_move = now;                        /* held long enough: one more step */
+            repeating = 1;
+            up = held == SDLK_UP;
+            down = held == SDLK_DOWN;
+            left = held == SDLK_LEFT;
+            right = held == SDLK_RIGHT;
         }
         int items = n_games + 1;
         if (up)
-            sel = sel > 0 ? sel - 1 : items - 1;
+            sel = sel > 0 ? sel - 1 : (repeating ? 0 : items - 1);
         if (down)
-            sel = sel < items - 1 ? sel + 1 : 0;
+            sel = sel < items - 1 ? sel + 1 : (repeating ? items - 1 : 0);
         if (left)
             sel = sel > 10 ? sel - 10 : 0;
         if (right)
@@ -549,6 +571,7 @@ int run_menuWhdload(void)
                 if (top > 0 && top + LIST_ROWS > n_games)
                     top = n_games > LIST_ROWS ? n_games - LIST_ROWS : 0;
             }
+            held = 0;
             continue;                               /* the key events of this round are used up */
         }
         if ((fav || opts) && sel >= 1 && sel - 1 < n_games) {
@@ -568,6 +591,7 @@ int run_menuWhdload(void)
             }
             while (SDL_PollEvent(&ev))
                 SDL_Delay(5);
+            held = 0;
             continue;
         }
         if (hit2 && emulating) {
@@ -591,11 +615,13 @@ int run_menuWhdload(void)
                 }
                 while (SDL_PollEvent(&ev))
                     SDL_Delay(5);
+                held = 0;
             } else if (sel - 1 < n_games) {
                 if (launch_game(games[sel - 1])) {
                     result = 1;
                     break;
                 }
+                held = 0;                           /* its message boxes took the key events */
             }
         }
     }

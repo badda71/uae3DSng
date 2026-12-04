@@ -338,6 +338,9 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   for every image at every start. Host-tested (exact name wins, a stale same-size copy is replaced, a change of the generic file is followed, a 300 KB file differing in the last byte); the new
   tests fail against the old code. **Not verified on hardware**, and it only helps if the file that WHDLoad was given really was the wrong one: if the log shows `kick40068.A1200 <- kick40068.A1200` and WHDLoad
   still complains, the ROM itself is not the 3.1 A1200 image WHDLoad knows (an encrypted Cloanto/Amiga Forever image needs its `rom.key` next to it) or something is wrong when WHDLoad reads it.
+* **Round 21 (key repeat in "WHDLoad Games").** The list had none: holding Up/Down/Left/Right moved one step. Same behaviour as the other menus now (`MENU_MIN_HOLDING_TIME` 200 ms, then one step every
+  `MENU_MOVE_DELAY` 50 ms; Left/Right still jump 10 entries). Only a fresh press wraps around at the ends of the list, a held key stops there. The held key is forgotten when a sub-screen
+  (file selector, message box) has taken the key events. **Not verified on hardware.**
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 
