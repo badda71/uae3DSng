@@ -14,7 +14,7 @@ Build (devkitARM + libctru + the portlibs below; on Windows use the devkitPro MS
     make release DIAG=1     # optimized, with the log file / crash dumps built in (for bug reports)
     # `make` alone is the dev build: -O0, diagnostics included. Run `make clean` when you switch.
 
-`fatal error: SDL_rotozoom.h: No such file or directory` means `3ds-sdl_gfx` is missing. The `.cia`/`.3ds` steps at the end need
+`fatal error: SDL_rotozoom.h: No such file or directory` means `3ds-sdl_gfx` is missing. The `.cia` step at the end needs
 `bannertool` and `makerom` in the PATH; the `.3dsx` is built before them.
 
 ## WHDLoad games (.lha)

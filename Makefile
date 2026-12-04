@@ -130,7 +130,7 @@ SUBLIBS		:=  UAE3DS_SDL
 LIBS		:=	-lSDL_image -lSDL_gfx -lpng -ljpeg -lz -lcitro3d -lctru -lm
 
 #---------------------------------------------------------------------------------
-# makerom options (cia/3ds build)
+# makerom options (cia build)
 #---------------------------------------------------------------------------------
 
 CATEGORY ?= Application
@@ -304,7 +304,7 @@ endif
 #---------------------------------------------------------------------------------
 clean: $(SUBLIBS_CLEAN)
 	@echo cleaning $(TARGET) 
-	@rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).cia $(TARGET).3ds $(OUTPUT).smdh $(TARGET).elf $(GFXBUILD)
+	@rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).cia $(OUTPUT).smdh $(TARGET).elf $(GFXBUILD)
 
 $(SUBLIBS_CLEAN):
 	@echo cleaning $(@:clean-%=%)
@@ -326,7 +326,7 @@ else
 dev: all
 release: all
 
-all	:	$(OUTPUT).3dsx $(OUTPUT).cia $(OUTPUT).3ds
+all	:	$(OUTPUT).3dsx $(OUTPUT).cia
 
 $(SUBLIBS):
 	@$(MAKE) -C ../$@
@@ -342,7 +342,7 @@ $(OUTPUT).elf	:	$(OFILES) $(SUBLIBS)
 	@$(CXX) -MMD -MP -MF $(DEPSDIR)/$*.d $(CXXFLAGS) -c $< -o $@ $(ERROR_FILTER)
 
 #---------------------------------------------------------------------------------
-# cia/3ds generation targets
+# cia generation targets
 #---------------------------------------------------------------------------------
 $(APP_ICON): $(RAW_ICON) $(TOPDIR)/Makefile
 	@echo -n generating $@ ...
@@ -357,11 +357,6 @@ icon.icn: $(APP_ICON)
 banner.bnr: $(BANNER_IMAGE) $(BANNER_AUDIO)
 	@echo -n generating $(notdir $@) ...
 	@bannertool makebanner $(BANNER_IMAGE_ARG) $(BANNER_IMAGE) $(BANNER_AUDIO_ARG) $(BANNER_AUDIO) -o $@
-	@echo OK
-
-$(OUTPUT).3ds: $(OUTPUT).elf banner.bnr icon.icn
-	@echo -n building $(notdir $(OUTPUT).3ds) ... 
-	@makerom -f cci -o $@ -elf $< -DAPP_ENCRYPTED=true $(COMMON_MAKEROM_FLAGS) 2> /dev/null
 	@echo OK
 
 $(OUTPUT).cia: $(OUTPUT).elf banner.bnr icon.icn

@@ -1,5 +1,5 @@
 # Build uae3DSng in the official devkitARM container. The goal for now is *diagnostics of the build*: compile every file
-# (make -k keeps going after the first error) and link the ELF. The .cia/.3ds/.smdh steps need bannertool and
+# (make -k keeps going after the first error) and link the ELF. The .cia/.smdh steps need bannertool and
 # makerom, which are not in the image, so they are expected to fail at the very end and are ignored here.
 #
 # Two variants are built (in parallel, as separate artifacts):
