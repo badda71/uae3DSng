@@ -379,10 +379,14 @@ static void pfield_do_linetoscr_0 (int start, int stop)
 }
 
 
+/* BPLCON3 bit 5 (BRDRBLNK): the border is blanked, i.e. shows black instead of
+ * COLOR00. Set per line in pfield_draw_line from the line decision. */
+static int border_blank = 0;
+
 static void pfield_do_fill_line_0_640(int start, int stop)
 {
 	register uae_u16 *b = &(((uae_u16 *)xlinebuffer)[start << 1]);
-	register xcolnr col = colors_for_drawing.acolors[0];
+	register xcolnr col = border_blank ? 0 : colors_for_drawing.acolors[0];
 	register int i;
 	register int max=(stop-start) << 1;
 	for (i = 0; i < max; i++,b++)
@@ -392,7 +396,7 @@ static void pfield_do_fill_line_0_640(int start, int stop)
 static void pfield_do_fill_line_0(int start, int stop)
 {
 	register uae_u16 *b = &(((uae_u16 *)xlinebuffer)[start]);
-	register xcolnr col = colors_for_drawing.acolors[0];
+	register xcolnr col = border_blank ? 0 : colors_for_drawing.acolors[0];
 	register int i;
 	register int max=(stop-start);
 	for (i = 0; i < max; i++,b++)
@@ -491,7 +495,7 @@ static __inline__ void fill_line (void)
 		start = (int *)(((char *)xlinebuffer) + (var_VISIBLE_LEFT_BORDER << 1));
 	}
 
-	val = colors_for_drawing.acolors[0];
+	val = border_blank ? 0 : colors_for_drawing.acolors[0];
 	val |= val << 16;
 	for (; nints > 0; nints -= 8, start += 8) {
 		*start = val;
@@ -1997,6 +2001,7 @@ static __inline__ void pfield_draw_line (int lineno, int gfx_ypos)
 
    dp_for_drawing = line_decisions + lineno;
    dip_for_drawing = curr_drawinfo + lineno;
+   border_blank = (dp_for_drawing->bplcon3 & 0x20) ? 1 : 0;
    
 	if (dp_for_drawing->plfleft != -1)
 	{
