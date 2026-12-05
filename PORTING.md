@@ -361,7 +361,19 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   it is the timing: 2000-2800 entries a frame). About 17-25 us per line in `fetch` is what the one-clock-at-a-time path (`ONE_FETCH`) costs, so the fast path (`do_long_fetch`, taken only when ddf_change, alignment, scroll delay and plane count
   all agree) is probably refused most of the time in scrolling AGA games. Next build counts that (`fetch (per frame):` line, B4), adds sprdma/decspr zones and a display-register dump (B5) for the Aladdin right-edge strip
   (7-8 px at the right of the playfield show the copper gradient, colour 0, where there is no bitplane data; the left border is black).
-  Next: logs with these zones, then optimize what they show (candidates: the fetch emulation, `line` for AGA dual playfield (Zool), the copper/sprite paths (Aladdin), audio mixing, compiler flags -O2 vs -O3 / LTO).
+  **Third logs (build beb3d60: Aladdin, AB2, Zool 2; per frame, medians):** the guess above was wrong: the fast path is taken on 98-99 % of the `update_fetch` calls (Aladdin 230 of 232, AB2 254 of 256, Zool 2 251 of 256);
+  the only refusal reason that ever occurs is `ddf changed` (1-6 times a frame); alignment, scroll delay, plane count, DMA off and past-plfstop never. What is left to step one clock at a time is the end of every line:
+  after the fast path has taken the whole fetch units (it starts at the first plane-0 fetch and stops at a multiple of the unit, 32 clocks with 64-bit fetch) the idle rest of the last unit and the whole
+  last fetch unit (the one after DDFSTOP) go through `ONE_FETCH`: Aladdin 1856 + 8376 steps a frame (about 40 per line, fast path 29.4k clocks), AB2 2048 + 5152 (fast path 36.6k clocks), Zool 2 2047 + 928 (fast path 42.2k clocks;
+  fetch mode 0 has an 8-clock unit, so almost nothing is left over). Zool 2 spends 2.8 ms in `fetch` with 3k steps, Aladdin 5.2 ms with 10.2k steps, AB2 4.7 ms with 7.2k: so the step part is probably the larger one in the AGA 32/64-bit modes,
+  but the zone does not say yet: the next build splits `fetch` into `flong` (do_long_fetch), `fstep` (the ONE_FETCH loops) and the rest, and counts the `flush_display` calls that really shift pixels (`toscr_3_aga` shifts a 64/128-bit value per plane per 16 pixels).
+  Aladdin right-edge strip: the register dump shows BPLCON3 = 0x0020, i.e. BRDRBLNK (border blank: outside the display window the screen is black, whatever COLOR00 holds); Aladdin's copper most likely writes a colour gradient into COLOR00
+  every line and sets it back to black near the end of the line (inferred from the picture, the copper list was not dumped), and the display window (88..377, 289 px) ends 16 px before the right edge of our 320 px picture, so on the real machine the border stays black but we painted COLOR00 there
+  (7-8 px of gradient until the copper's reset; the left border was black probably because the previous line's black was still in COLOR00 there). BRDRBLNK was not implemented at all (`brdblank_2` in `pfield_expand_dp_bplcon` was an unused local).
+  Done: the border painters (`pfield_do_fill_line_0`, `_0_640`, `fill_line`) paint black when bit 5 of the line's BPLCON3 (`line_decisions[].bplcon3`, captured at the end of the line's fetch) is set. The value is per line, not per pixel:
+  a game that switches BRDRBLNK in the middle of a line would be drawn with the end-of-line state. **Not verified on hardware** (host compile only): Aladdin's strip should be gone, nothing else should change (BRDRBLNK is AGA-only here, the BPLCON3 write is ignored on OCS/ECS).
+  Also new: `make release OPT=-O2` (default stays -O3) and a third CI artifact `diagnostics-O2` (same as `diagnostics`, but -O2; the log banner now names the level), to compare -O2 and -O3 on the device (the ARM11 has 16 KB of L1 code cache).
+  Next: the logs of that build, then shorten the end-of-line stepping (a fast path for the last unit, or a cheaper `toscr_3_aga`) according to what `flong`/`fstep` say; then `line` for AGA dual playfield (Zool), the copper/sprite paths (Aladdin), audio mixing.
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 

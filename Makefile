@@ -100,8 +100,10 @@ ARCH		:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 # Diagnostics (log file on the SD card, crash dumps, speed lines, AllocMem trace, ... see DEBUG_CHANGES.md) are compiled in
 # when DIAG3DS is defined: always in the dev build (`make`), and in `make release DIAG=1` (optimized, for bug reports).
 # A plain `make release` is the clean release build: none of that code is built. Run `make clean` when you switch.
+# OPT: optimization level of the release build (`make release OPT=-O2` to compare -O2 with -O3 on the device)
+OPT ?= -O3
 ifeq ($(MAKECMDGOALS),release)
-	MORECFLAGS := -O3
+	MORECFLAGS := $(OPT) -DOPT_LEVEL3DS=\"$(OPT)\"
   ifneq ($(strip $(DIAG)),)
 	DIAG_DEFS := -DDIAG3DS
   endif

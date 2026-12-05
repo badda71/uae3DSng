@@ -8,7 +8,9 @@
  *   custom   CPU accesses to custom-chip registers (writes: decide_line/decide_fetch, copper sync, ...), not the blitter/copper work they trigger
  *   hsync    hsync_handler: what is left of the per-line work after the parts below (collisions, CIA, floppy, ...)
  *   decide   finish_decisions/reset_decisions at the end of a line (display window, sprites, colour table) without the fetch below
- *   fetch    update_fetch: the bitplane DMA / shifter emulation (also triggered by CPU register writes)
+ *   fetch    update_fetch: the bitplane DMA / shifter emulation (also triggered by CPU register writes), without the two parts below
+ *   flong    do_long_fetch, the fast path of update_fetch (whole fetch units at once)
+ *   fstep    ONE_FETCH loops of update_fetch: the one-clock-at-a-time steps before and after the fast path (and all of them when it is refused)
  *   sprdma   do_sprites: sprite DMA (the 8 sprites' fetches of one line), wherever it is called from
  *   decspr   decide_sprites: sorting and recording the sprites of a line (not drawing them: that is `sprite`)
  *   copsync  sync_copper_with_cpu and compute_spcflag_copper at the end of a line (not the copper's own work: that is copper)
@@ -38,7 +40,7 @@
 #ifdef DIAG3DS
 
 enum {
-	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_SPRDMA, PZ_DECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO,
+	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_FLONG, PZ_FSTEP, PZ_SPRDMA, PZ_DECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO,
 	PZ_DRAW, PZ_PLANAR, PZ_HAM, PZ_SPRITE, PZ_LINE, PZ_FLIP, PZ_SLEEP,
 	PZ_MAX
 };
@@ -93,6 +95,7 @@ enum {
 	PC_NO_DELAY,		/* ... scroll delay (BPLCON1) differs from the one in use */
 	PC_NO_NRPLANES,		/* ... number of planes differs from the one of the line so far */
 	PC_NO_COUNT,		/* ... fewer clocks left than one fetch start */
+	PC_FLUSH,		/* flush_display calls that shifted pixels out (toscr_0) */
 	PC_MAX
 };
 extern unsigned prof_ctr[PC_MAX];

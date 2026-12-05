@@ -282,7 +282,11 @@ void real_main (int argc, char **argv)
 #ifdef DIAG3DS
     { bool n3 = false; APT_CheckNew3DS(&n3); 
 #ifdef __OPTIMIZE__
+#ifdef OPT_LEVEL3DS
+        const char *flavor = "optimized diagnostics build, " OPT_LEVEL3DS;
+#else
         const char *flavor = "optimized diagnostics build";
+#endif
 #else
         const char *flavor = "DEBUG build (-O0, much slower; use make release)";
 #endif

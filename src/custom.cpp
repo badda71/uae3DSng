@@ -742,8 +742,10 @@ static __inline__ void toscr_0 (int nbits, int fm)
 
 #define flush_display(FM) \
 { \
-   if ((toscr_nbits > 0) && (thisline_decision.plfleft != -1)) \
+   if ((toscr_nbits > 0) && (thisline_decision.plfleft != -1)) { \
+      PROF_COUNT(PC_FLUSH); \
       toscr_0 (toscr_nbits, FM); \
+   } \
    toscr_nbits = 0; \
 } 
 
@@ -1381,6 +1383,7 @@ static void update_fetch (int until, int fm)
 	/* First, a loop that prepares us for the speedup code.  We want to enter
        the SPEEDUP case with fetch_state == fetch_was_plane0, and then unroll
        whole blocks, so that we end on the same fetch_state again.  */
+	{ PROF_ZONE(PZ_FSTEP);
 	for (; ; pos++) {
 		if (pos == until) {
 			if ((until >= maxhpos) && (passed_plfstop == 2)) {
@@ -1398,6 +1401,7 @@ static void update_fetch (int until, int fm)
 		PROF_COUNT(PC_ONE_PRE);
 		if (ONE_FETCH(pos, ddfstop_to_test, dma, fm))
 		   return;
+	}
 	}
 
 	if (! passed_plfstop && (ddf_change != vpos) && (ddf_change + 1 != vpos)
@@ -1423,7 +1427,7 @@ static void update_fetch (int until, int fm)
 			}
 			PROF_COUNT(PC_LONG);
 			PROF_ADD(PC_LONG_CYCLES, count);
-			do_long_fetch (count >> (3 - toscr_res), dma, fm);
+			{ PROF_ZONE(PZ_FLONG); do_long_fetch (count >> (3 - toscr_res), dma, fm); }
 
 	    /* This must come _after_ do_long_fetch so as not to confuse flush_display
 	       into thinking the first fetch has produced any output worth emitting to
@@ -1456,6 +1460,7 @@ static void update_fetch (int until, int fm)
 	}
 #endif
 
+	{ PROF_ZONE(PZ_FSTEP);
 	for (; pos < until; pos++) {
 		if (fetch_state == fetch_was_plane0)
 			beginning_of_plane_block (pos, fm);
@@ -1463,6 +1468,7 @@ static void update_fetch (int until, int fm)
 		PROF_COUNT(PC_ONE_TAIL);
 		if (ONE_FETCH(pos, ddfstop_to_test, dma, fm))
 		   return;
+	}
 	}
 
 	if ((until >= maxhpos) && (passed_plfstop == 2)) {

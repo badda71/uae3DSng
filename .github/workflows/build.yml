@@ -2,9 +2,10 @@
 # (make -k keeps going after the first error) and link the ELF. The .cia/.smdh steps need bannertool and
 # makerom, which are not in the image, so they are expected to fail at the very end and are ignored here.
 #
-# Two variants are built (in parallel, as separate artifacts):
+# Three variants are built (in parallel, as separate artifacts):
 #   release      `make release`          clean, optimized, none of the diagnostics code (what users get)
 #   diagnostics  `make release DIAG=1`   optimized, with the log file / crash dumps / speed lines built in (for bug reports)
+#   diagnostics-O2  `make release DIAG=1 OPT=-O2`   same as diagnostics but -O2 instead of -O3 (speed comparison on the device)
 name: build
 on:
   push:
@@ -22,6 +23,8 @@ jobs:
             make_args: release
           - variant: diagnostics
             make_args: release DIAG=1
+          - variant: diagnostics-O2
+            make_args: release DIAG=1 OPT=-O2
     defaults:
       run:
         shell: bash
