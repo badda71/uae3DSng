@@ -35,6 +35,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "thread.h"
 #include "memory-uae.h"
 #include "custom.h"
@@ -1961,7 +1962,7 @@ static __inline__ void pfield_expand_dp_bplcon (void)
 }
 
 static __inline__ void pfield_draw_line_1 (int lineno) {
-   pfield_doline (lineno);
+   { PROF_ZONE(PZ_PLANAR); pfield_doline (lineno); }
 
    adjust_drawing_colors (dp_for_drawing->ctable, dp_for_drawing->ham_seen || bplehb);
    
@@ -1969,6 +1970,7 @@ static __inline__ void pfield_draw_line_1 (int lineno) {
     * sprites. */
    if (dp_for_drawing->ham_seen)
    {
+      PROF_ZONE(PZ_HAM);
       init_ham_decoding ();
       if (dip_for_drawing->nr_color_changes == 0)
       {
@@ -2008,6 +2010,7 @@ static __inline__ void pfield_draw_line (int lineno, int gfx_ypos)
 		if (dip_for_drawing->nr_sprites)
 		{
 			int i;
+			PROF_ZONE(PZ_SPRITE);
 			decide_draw_sprites();
 			for (i = 0; i < dip_for_drawing->nr_sprites; i++) {
       	struct sprite_entry *e = curr_sprite_entries + dip_for_drawing->first_sprite_entry + i;
@@ -2016,10 +2019,11 @@ static __inline__ void pfield_draw_line (int lineno, int gfx_ypos)
 		}
    
 		/* Line was changed or sprites have been drawn in it? */
-		do_color_changes ((void (*)(int, int))pfield_do_fill_line, (void (*)(int, int))pfield_do_linetoscr);
+		{ PROF_ZONE(PZ_LINE); do_color_changes ((void (*)(int, int))pfield_do_fill_line, (void (*)(int, int))pfield_do_linetoscr); }
 	}
 	else
 	{
+		PROF_ZONE(PZ_LINE);
 		adjust_drawing_colors (dp_for_drawing->ctable, 0);
 		if (dip_for_drawing->nr_color_changes == 0)
 		{
@@ -2243,6 +2247,8 @@ static _INLINE_ void finish_drawing_frame (void)
 	unsigned long dbg_t0 = read_processor_time ();
 #endif
 
+	{	/* zone: bitplanes -> screen (prof3ds.h) */
+	PROF_ZONE(PZ_DRAW);
 	lockscr();
 
 	if(mainMenu_displayHires)
@@ -2271,6 +2277,7 @@ static _INLINE_ void finish_drawing_frame (void)
 			continue;
 
 		pfield_draw_line (active_line, where);
+	}
 	}
 #ifdef DIAG3DS
 	{ unsigned long dt = read_processor_time () - dbg_t0; dbg_draw_us += dt; if (dt > dbg_draw_max) dbg_draw_max = dt; }

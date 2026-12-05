@@ -19,6 +19,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "thread.h"
 #include "memory-uae.h"
 #include "debug_uae4all.h"
@@ -1341,6 +1342,7 @@ static int linecounter;
 
 void DISK_update (void)
 {
+	PROF_ZONE(PZ_DISK);
     int dr;
 
     for (dr = 0; dr < mainMenu_drives; dr++) {

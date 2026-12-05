@@ -39,6 +39,7 @@ Legend for the *Removing it* column (only if the diagnostics are ever deleted fo
 | B1 | **AllocMem / AllocVec trace**: two guest stubs are patched into exec's jump table on every boot (`filesys_diagentry`); a native trap logs failed or large (>= 150000 bytes) allocations with the running task | diagnostics builds only: every allocation of the Amiga goes through a stub; guest code that inspects the vector sees the stub | `src/filesys.cpp` (`alloctrace_*`, `alloctrace_install`, `alloctrace_emit`, call in `filesys_diagentry`), trap name `alloctrace` in `src/autoconf.cpp` (excluded from the trap history) |
 | B2 | **Write watch on chip RAM page 0** (and the chip mirror): write handlers replace the direct pointer for those 64 KB pages | diagnostics builds only: writes to the first 64 KB of chip RAM are slower (exec structures, vectors) | `famec_SetWriteHandlers` in `src/m68k/fame/famec.cpp` + `fame.h`; `cd_wp_*` and the `map_zone()` hook in `m68k_intrf.cpp` |
 | B3 | Illegal-instruction logging throttle and counting | none on the machine, only on the log | `uae_chk_handler` in `m68k_intrf.cpp` |
+| B4 | **Frame time zones** (`zones (us/frame): ...` line after every `speed:` line): `PROF_ZONE(...)` guards in the CPU loop, the custom-register write, hsync/vsync handler, copper, blitter, audio, CIA, disk, drawing (planar/HAM/sprites/line) and the limiter's sleep/flip; every zone entry and exit reads `svcGetSystemTick()` | diagnostics builds only: a few thousand tick reads per frame (the line says how many and what they cost, roughly 1-3 ms), so fps and `emu` of a diagnostics build are a little worse than a release build's; no effect on the emulated machine | `src/3ds/prof3ds.h/.cpp` (the zones themselves), one-line `PROF_ZONE` guards + `#include "prof3ds.h"` in `src/custom.cpp`, `blitter.cpp`, `audio.cpp`, `cia.cpp`, `disk.cpp`, `drawing.cpp`, `sdlgfx.cpp`, `m68k/m68k_cmn_intrf.cpp`. Remove: delete the two files, every `PROF_ZONE(...)` line / `{ PROF_ZONE(..); x; }` wrapper (keep `x`) and the include lines, and the `prof_log_report(frames)` line in `sdlgfx.cpp` |
 
 ## C. Features that grew out of the debugging (keep unless you say otherwise)
 
@@ -61,6 +62,7 @@ Legend for the *Removing it* column (only if the diagnostics are ever deleted fo
 grep -rn "DIAG3DS" src Makefile .github
 grep -rn "crashdiag\|alloctrace\|dt (\|DISK_dump_state\|autoconf_dump_traphist\|hardfile_dump_history\|dbg_draw\|disk_io_\|log3ds" src
 grep -rn "famec_SetWriteHandlers" src
+grep -rn "PROF_ZONE\|prof3ds" src
 ```
 
 Checking the gating: a compile cannot tell whether real code ended up inside a `DIAG3DS` block (the release then builds and links, but behaves differently; this happened once with the 3DS menu drawing in `menu.cpp`,
@@ -75,3 +77,4 @@ may be missing. Diagnostics build (`-DDIAG3DS`) against the old code: nothing bu
 * 2026-11-29: release clean-up: `DIAG3DS` gating audited per file (see "Checking the gating" above); the 3DS menu drawing had wrongly been put under `DIAG3DS` and was fixed in `38bc41a`.
 * 2026-12-04: A15 (log lines of "Create new HD file...").
 * 2026-12-05: A16 (Kickstart checksum log line of the WHDLoad installer).
+* 2026-12-05: B4 (frame time zones, `zones (us/frame)` log line; `src/3ds/prof3ds.*`).

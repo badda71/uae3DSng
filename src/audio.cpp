@@ -18,6 +18,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "memory-uae.h"
 #include "custom.h"
 #include "m68k/m68k_intrf.h"
@@ -610,6 +611,7 @@ void check_prefs_changed_audio (void)
 
 void update_audio (void)
 {
+	PROF_ZONE(PZ_AUDIO);
     unsigned long int n_cycles;
 
     n_cycles = get_cycles () - last_cycles;
@@ -626,6 +628,7 @@ void update_audio (void)
 
 void audio_evhandler (void)
 {
+	PROF_ZONE(PZ_AUDIO);
 	if (produce_sound)
 	{
 		update_audio ();
@@ -779,6 +782,7 @@ void check_dma_audio(void)
 
 void fetch_audio(void)
 {
+	PROF_ZONE(PZ_AUDIO);
 #ifdef UNROLL_LOOPS
 	struct audio_channel_data *cdp;
 	FETCH_AUDIO(0)

@@ -23,6 +23,7 @@
 #include "sound.h"
 
 #include "m68k/debug_m68k.h"
+#include "prof3ds.h"
 
 int prefs_cpu_model;
 
@@ -94,7 +95,7 @@ static void m68k_run (void)
 		cycles >>= 8;
 
 		last_currcycle = currcycle;
-		m68k_emulate(cycles);
+		{ PROF_ZONE(PZ_CPU); m68k_emulate(cycles); }
       
 		cycles = (M68KCONTEXT.cycles_counter - cycles_actual) << 8;
     // In m68k_emulate, calls to cia_wait() may occur and some cycles are added to currcycle.

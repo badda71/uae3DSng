@@ -26,6 +26,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "memory-uae.h"
 #include "xwin.h"
 #include "custom.h"
@@ -168,7 +169,7 @@ void flush_block ()
 		{
 			unsigned long d = next_synctime - now2;
 			if (d > 2 * time_per_frame) d = 2 * time_per_frame;
-			usleep(d);
+			{ PROF_ZONE(PZ_SLEEP); usleep(d); }
 		}
 #else
 		if(start < next_synctime && next_synctime - start > time_per_frame - 1000)
@@ -181,7 +182,7 @@ void flush_block ()
 #ifdef DIAG3DS
 		unsigned long flip_t0 = read_processor_time();
 #endif
-		SDL_Flip(prSDLScreen);
+		{ PROF_ZONE(PZ_FLIP); SDL_Flip(prSDLScreen); }
 		last_synctime = read_processor_time();
 #ifdef __3DS__
 		{ extern void crashdiag_frame (void); crashdiag_frame (); }   /* once per frame: notices a runaway CPU (Guru Meditation banner) */
@@ -218,6 +219,7 @@ void flush_block ()
 					(currprefs.chipset_mask & CSMASK_AGA) ? "AGA" : "OCS/ECS", 7 << mainMenu_CPU_speed,
 					spare * 100 / el, busy, rest, dr, dbg_draw_max, fl, dbg_flip_max, worst / 1000, slow,
 					disk_io_calls, disk_io_us / 1000, fok ? "" : "?", fc, fo, fok ? crashdiag_largest_chip_kb () : 0, log3ds_linear_free_kb());
+				prof_log_report(frames);   /* zones: line, see prof3ds.h */
 				t0 = last_synctime; spare = 0; frames = 0; worst = 0; slow = 0; disk_io_us = 0; disk_io_calls = 0;
 				dbg_flip_us = 0; dbg_flip_max = 0; dbg_draw_us = 0; dbg_draw_max = 0;
 			}

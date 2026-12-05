@@ -19,6 +19,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "thread.h"
 #include "gensound.h"
 #include "sound.h"
@@ -3269,6 +3270,7 @@ static int isagnus[]= {
 
 static _INLINE_ void update_copper (int until_hpos)
 {
+	PROF_ZONE(PZ_COPPER);
 	int vp = vpos & (((cop_state.saved_i2 >> 8) & 0x7F) | 0x80);    
 	int c_hpos = cop_state.hpos;
 	
@@ -3757,6 +3759,7 @@ static int vsync_handler_cnt_disk_change=0;
 
 static void vsync_handler (void)
 {
+	PROF_ZONE(PZ_VSYNC);
 	int i;
 
   fpscounter();
@@ -3820,6 +3823,7 @@ static void vsync_handler (void)
 
 static void hsync_handler (void)
 {
+	PROF_ZONE(PZ_HSYNC);
 #ifdef FAST_COPPER
    /* Using 0x8A makes sure that we don't accidentally trip over the
        modified_regtypes check.  */
@@ -4466,6 +4470,7 @@ void REGPARAM2 custom_wput_1 (int hpos, uaecptr addr, uae_u32 value)
 
 void REGPARAM2 custom_wput (uaecptr addr, uae_u32 value)
 {
+	PROF_ZONE(PZ_CUSTOM);
     int hpos = current_hpos ();
 
 #ifdef FAST_COPPER

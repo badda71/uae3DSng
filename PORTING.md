@@ -342,6 +342,15 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   `MENU_MOVE_DELAY` 50 ms; Left/Right still jump 10 entries). Only a fresh press wraps around at the ends of the list, a held key stops there. The held key is forgotten when a sub-screen
   (file selector, message box) has taken the key events. **Not verified on hardware.**
 
+* **Round 22 (beta feedback: speed).** Testers (A1200, 8 MB fast, KS 3.1, WHDLoad games, sound fast, 14 MHz, blitter immediate): OCS/ECS games almost full speed (sound crackles a little,
+  high-res modes slow, the refresh looks uneven because the 3DS screen runs at 59.8 Hz and we deliver 50), AGA games too slow (Alien Breed 2, Aladdin, Zool: they would need 10-15 %, the most demanding 30 % more).
+  The `speed:` lines of our earlier AGA / 14 MHz hardware logs (663 lines): in scenes that hold 50 fps a frame costs 12-15 ms of the 20 ms (`emu` 11-12 ms, `draw` 0.5-2 ms, `flip` about 0.7 ms),
+  so the emulation itself is the bottleneck, not drawing or the screen transfer; the only slow `draw` seen (8-10 ms, max 18 ms) was a Workbench screen (a Workbench program allocating 330/500 KB), not a game.
+  `emu` lumps the 68020 core, custom chips, sound, CIA and disk together, so nothing is optimized blind: diagnostics builds now add a `zones (us/frame):` line after the `speed:` line (`src/3ds/prof3ds.*`,
+  DEBUG_CHANGES.md B4) that splits the frame into cpu / custom (CPU writes to custom registers) / hsync / vsync / copper / blitter / audio / cia / disk / draw (planar, ham, sprite, line) / flip / sleep / other;
+  the zones are exclusive and add up to the whole frame, entries per frame and the cost of the timing itself are in the line. **Not run on hardware yet** (host-tested with a fake tick source: nesting, sums, formatting).
+  Next: logs of Alien Breed 2 / Zool / Aladdin with it, then optimize what the numbers show (candidates: compiler flags -O2 vs -O3 / LTO, the FAME memory access path, the AGA bitplane/copper work per line).
+
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 
 Goal: install a WHDLoad `.lha` on the SD card and boot it without leaving the emulator (the Vita fork has this; its code is not reusable as it

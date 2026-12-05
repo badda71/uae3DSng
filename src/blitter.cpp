@@ -16,6 +16,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "debug_uae4all.h"
 #include "events.h"
 #include "memory-uae.h"
@@ -544,6 +545,7 @@ static __inline__ void blitter_doit(void)
 
 void blitter_handler(void)
 {
+	PROF_ZONE(PZ_BLITTER);
 	static int blitter_stuck;
 
 	if (!dmaen (DMA_BLITTER)) {
@@ -644,6 +646,7 @@ static _INLINE_ void blitter_start_init(void)
 
 void do_blitter(void)
 {
+	PROF_ZONE(PZ_BLITTER);
 	int cycles;
   
 	bltstate = BLT_done;
@@ -760,6 +763,7 @@ void blitter_dma_enabled(void)
 
 void blitter_do_partial(int do_all)
 {
+	PROF_ZONE(PZ_BLITTER);
   if(bltstate != BLT_work && bltstate != BLT_waitDMA)
     return;
 

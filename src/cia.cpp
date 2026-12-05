@@ -16,6 +16,7 @@
 #include "config.h"
 #include "uae.h"
 #include "options.h"
+#include "prof3ds.h"
 #include "thread.h"
 #include "events.h"
 #include "memory-uae.h"
@@ -257,6 +258,7 @@ static void CIA_calctimers (void)
 
 void CIA_handler (void)
 {
+	PROF_ZONE(PZ_CIA);
     CIA_update ();
     CIA_calctimers ();
 }
@@ -303,6 +305,7 @@ static __inline__ void ciaa_checkalarm (int inc)
 
 void CIA_hsync_handler (void)
 {
+	PROF_ZONE(PZ_CIA);
     static unsigned int keytime = 0, sleepyhead = 0;
 
     if (ciabtodon)
@@ -356,6 +359,7 @@ void CIA_hsync_handler (void)
 
 void CIA_vsync_handler ()
 {
+	PROF_ZONE(PZ_CIA);
     if (ciaatodon)
     {
     	ciaatod++;
