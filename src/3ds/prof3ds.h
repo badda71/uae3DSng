@@ -6,13 +6,14 @@
  *
  *   cpu      the 68k core itself (FAME: instruction execution, memory access, no custom-chip register access)
  *   custom   CPU accesses to custom-chip registers (writes: decide_line/decide_fetch, copper sync, ...), not the blitter/copper work they trigger
- *   hsync    hsync_handler: per-line bookkeeping (line decisions, sprites, DMA fetch state), without CIA/audio/blitter/disk
+ *   hsync    hsync_handler: what is left of the per-line work after the parts below (collisions, CIA, floppy, ...)
+ *   decide   finish_decisions/reset_decisions at the end of a line (display window, sprites, colour table) without the fetch below
+ *   fetch    update_fetch: the bitplane DMA / shifter emulation (also triggered by CPU register writes)
+ *   copsync  sync_copper_with_cpu and compute_spcflag_copper at the end of a line (not the copper's own work: that is copper)
  *   vsync    vsync_handler (per-frame bookkeeping), without draw/flip/sleep
  *   copper   the copper (update_copper)
  *   blitter  the blitter (do_blitter, blitter_handler, blitter_do_partial; with "Blitter: immediate" the whole blit)
  *   audio    update_audio/fetch_audio/audio_evhandler (Paula + the sample generation behind it)
- *   cia      CIA_handler/CIA_hsync_handler/CIA_vsync_handler
- *   disk     DISK_update (floppy emulation per line)
  *   draw     bitplanes -> screen (finish_drawing_frame): the part that is none of the following four
  *   planar   bitplanes -> chunky pixels (pfield_doline)
  *   ham      HAM decoding
@@ -35,7 +36,7 @@
 #ifdef DIAG3DS
 
 enum {
-	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO, PZ_CIA, PZ_DISK,
+	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO,
 	PZ_DRAW, PZ_PLANAR, PZ_HAM, PZ_SPRITE, PZ_LINE, PZ_FLIP, PZ_SLEEP,
 	PZ_MAX
 };

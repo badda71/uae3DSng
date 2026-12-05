@@ -608,10 +608,20 @@ static void drawBuffers(_THIS)
 		// because it is not possible to write a texture and draw it at the same time
 		svcWaitSynchronization(privateSem1, U64_MAX);
 
-			// Convert image to 3DS tiled texture format
-			GSPGPU_FlushDataCache(this->hidden->buffer, this->hidden->w*this->hidden->h*4);
-			C3D_SyncDisplayTransfer ((u32*)this->hidden->buffer, GX_BUFFER_DIM(this->hidden->w,this->hidden->h), (u32*)(spritesheet_tex.data), GX_BUFFER_DIM(this->hidden->w,this->hidden->h), textureTranferFlags[this->hidden->mode]);
-			GSPGPU_FlushDataCache(spritesheet_tex.data, this->hidden->w*this->hidden->h*4);
+			// Convert image to 3DS tiled texture format.
+			// The texture is padded up to a power of two (a 320x286 picture sits in 512x512), but only the rows
+			// that hold picture are converted: the transfer flips vertically (TEXTURE_TRANSFER_FLAGS: row y of the
+			// source goes to row h-1-y of the texture), so the first `lines` source rows land in the last `lines`
+			// rows of the texture, and exactly the same bytes are written there as by a transfer of all h rows.
+			// The transfer works on 8x8 tiles; a tile row is 8 rows of w pixels, so the offset in bytes is
+			// (h - lines) * w * bytes per pixel. This halves the time of the (synchronous) transfer.
+			int lines = (this->info.current_h + 7) & ~7;
+			if (lines < 8 || lines > this->hidden->h) lines = this->hidden->h;
+			u32 rowbytes = this->hidden->w * this->hidden->byteperpixel;
+			u8 *dst = (u8*)spritesheet_tex.data + (u32)(this->hidden->h - lines) * rowbytes;
+			GSPGPU_FlushDataCache(this->hidden->buffer, rowbytes * lines);
+			C3D_SyncDisplayTransfer ((u32*)this->hidden->buffer, GX_BUFFER_DIM(this->hidden->w,lines), (u32*)dst, GX_BUFFER_DIM(this->hidden->w,lines), textureTranferFlags[this->hidden->mode]);
+			GSPGPU_FlushDataCache(dst, rowbytes * lines);
 
 			svcSignalEvent(repaintRequired);
 		svcReleaseSemaphore(&i, privateSem1, 1);

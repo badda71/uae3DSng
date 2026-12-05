@@ -16,7 +16,7 @@ unsigned prof_cnt[PZ_MAX];
 #define TICKS_PER_SEC	268111856ULL
 
 static const char *const zone_name[PZ_MAX] = {
-	"other", "cpu", "custom", "hsync", "vsync", "copper", "blitter", "audio", "cia", "disk", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
+	"other", "cpu", "custom", "hsync", "decide", "fetch", "copsync", "vsync", "copper", "blitter", "audio", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
 };
 
 /* cost of one svcGetSystemTick() call in ticks*1000 (measured once) */
@@ -46,7 +46,7 @@ void prof_log_report(unsigned frames)
 	for (int z = 0; z < PZ_MAX; z++) {
 		unsigned long long us = prof_acc[z] * 1000000ULL / TICKS_PER_SEC / frames;
 		n += snprintf(line + n, sizeof(line) - n, " %s %llu", zone_name[z], us);
-		if (z == PZ_CUSTOM || z == PZ_COPPER || z == PZ_BLITTER || z == PZ_AUDIO || z == PZ_CIA || z == PZ_DISK)
+		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_COPPER || z == PZ_BLITTER || z == PZ_AUDIO)
 			n += snprintf(line + n, sizeof(line) - n, "(%u)", prof_cnt[z] / frames);
 	}
 	/* every zone entry and exit reads the tick once: 2 reads per entry */

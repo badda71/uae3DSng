@@ -349,7 +349,14 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   `emu` lumps the 68020 core, custom chips, sound, CIA and disk together, so nothing is optimized blind: diagnostics builds now add a `zones (us/frame):` line after the `speed:` line (`src/3ds/prof3ds.*`,
   DEBUG_CHANGES.md B4) that splits the frame into cpu / custom (CPU writes to custom registers) / hsync / vsync / copper / blitter / audio / cia / disk / draw (planar, ham, sprite, line) / flip / sleep / other;
   the zones are exclusive and add up to the whole frame, entries per frame and the cost of the timing itself are in the line. **Not run on hardware yet** (host-tested with a fake tick source: nesting, sums, formatting).
-  Next: logs of Alien Breed 2 / Zool / Aladdin with it, then optimize what the numbers show (candidates: compiler flags -O2 vs -O3 / LTO, the FAME memory access path, the AGA bitplane/copper work per line).
+  **First zone logs (211 samples: FA-18 Interceptor, Alien Breed 2 AGA, Aladdin AGA, Zool AGA, Zool 2 AGA; medians, ms per frame, the timing itself costs 1.2-2.7 of them):** the 68k core (`cpu`) is only 5-7.7 ms
+  (Zool: up to 17 in heavy scenes), the per-line chipset work is the larger part: `hsync` 4.5-9 ms, `audio` 1-2.6, `line` (pixels -> screen line) 1.1-3.4 (Zool 3.2), `planar` 0.7-0.9, `flip` 1.28, `other` 1.1-1.5,
+  `vsync` 0.4-1.3, Aladdin `copper` 3.0 and `sprite` 1.3. Alien Breed 2: 48.4 fps median, 13 of 83 samples at 31 fps; Aladdin 33 fps; Zool 2 36 fps. So a faster 68k core alone would not get the 10-30 % asked for.
+  Done from it: (1) `flip` went from 0.72 ms (320x240 window, 512x256 texture) to 1.28 ms with the 286-line window (512x512 texture, whole texture converted per frame): the SDL driver now converts only the
+  rows that hold picture (`lines` rounded up to 8; the transfer flips vertically, so they are written to the last `lines` rows of the texture, byte for byte what a full transfer writes there) and flushes only that range.
+  Expected: back to about 0.7 ms (-0.5 ms per frame); **not verified on hardware** (a wrong offset would show as a shifted or empty picture). (2) The `cia`/`disk` zones are gone (their entries cost more than the work) and
+  `hsync` is split into `decide` (finish_decisions/reset_decisions), `fetch` (update_fetch: the bitplane DMA/shifter emulation) and `copsync`, to find out what the 4.5-9 ms are.
+  Next: logs with these zones, then optimize what they show (candidates: the fetch emulation, `line` for AGA dual playfield (Zool), the copper/sprite paths (Aladdin), audio mixing, compiler flags -O2 vs -O3 / LTO).
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)
 

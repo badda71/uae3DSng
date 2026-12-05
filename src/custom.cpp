@@ -1355,6 +1355,7 @@ static __inline__ int ONE_FETCH(int POS, int DDFSTOP, int DMA, int FM)
 
 static void update_fetch (int until, int fm)
 {
+	PROF_ZONE(PZ_FETCH);
 	int pos;
 	int dma = dmaen (DMA_BITPLANE);
 	int ddfstop_to_test;
@@ -3824,6 +3825,8 @@ static void vsync_handler (void)
 static void hsync_handler (void)
 {
 	PROF_ZONE(PZ_HSYNC);
+   {
+	PROF_ZONE(PZ_COPSYNC);
 #ifdef FAST_COPPER
    /* Using 0x8A makes sure that we don't accidentally trip over the
        modified_regtypes check.  */
@@ -3831,6 +3834,7 @@ static void hsync_handler (void)
 #else
    sync_copper_with_cpu (maxhpos, 0);
 #endif
+   }
    
    if (blitter_mode_pending)
      blitter_sync_mode();
@@ -3838,7 +3842,7 @@ static void hsync_handler (void)
    if(blitter_in_partial_mode && bltstate == BLT_work)
      blitter_do_partial(0);
 
-   finish_decisions ();
+   { PROF_ZONE(PZ_DECIDE); finish_decisions (); }
    if (thisline_decision.plfleft != -1) {
       DO_SPRITE_COLLISIONS
       DO_PLAYFIELD_COLLISIONS
@@ -3879,7 +3883,7 @@ static void hsync_handler (void)
    if (framecnt == 0) {
       int lineno = vpos;
       next_lineno = lineno;
-      reset_decisions ();
+      { PROF_ZONE(PZ_DECIDE); reset_decisions (); }
    }
 #ifdef USE_AUTOCONFIG
    if (uae_int_requested) {
@@ -3889,7 +3893,7 @@ static void hsync_handler (void)
 #endif
    /* See if there's a chance of a copper wait ending this line.  */
    cop_state.hpos = 0;
-   compute_spcflag_copper ();
+   { PROF_ZONE(PZ_COPSYNC); compute_spcflag_copper (); }
 }
 
 #ifdef FAST_COPPER
