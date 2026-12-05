@@ -11,11 +11,14 @@
  *   fetch    update_fetch: the bitplane DMA / shifter emulation (also triggered by CPU register writes), without the two parts below
  *   flong    do_long_fetch, the fast path of update_fetch (whole fetch units at once)
  *   fstep    ONE_FETCH loops of update_fetch: the one-clock-at-a-time steps before and after the fast path (and all of them when it is refused)
+ *   ffin     the end of update_fetch: finish_final_fetch at the line end, or the closing flush_display of an update that stops in mid-line
  *   sprdma   do_sprites: sprite DMA (the 8 sprites' fetches of one line), wherever it is called from
- *   decspr   decide_sprites: sorting and recording the sprites of a line (not drawing them: that is `sprite`)
+ *   decspr   decide_sprites: looking for the sprites that start in the part of the line since the last call (not recording or drawing them)
+ *   recspr   record_sprite: expanding the data of one sprite of a line into the pixel buffer (not drawing it: that is `sprite`)
  *   copsync  sync_copper_with_cpu and compute_spcflag_copper at the end of a line (not the copper's own work: that is copper)
  *   vsync    vsync_handler (per-frame bookkeeping), without draw/flip/sleep
- *   copper   the copper (update_copper)
+ *   copper   the copper (update_copper): the 2-clock stepping and the instruction decoding, without the register writes below
+ *   copwr    the register writes the copper performs (custom_wput_1 from perform_copper_write: colour changes, BPLCON..., decide_line they cause)
  *   blitter  the blitter (do_blitter, blitter_handler, blitter_do_partial; with "Blitter: immediate" the whole blit)
  *   audio    update_audio/fetch_audio/audio_evhandler (Paula + the sample generation behind it)
  *   draw     bitplanes -> screen (finish_drawing_frame): the part that is none of the following four
@@ -40,7 +43,7 @@
 #ifdef DIAG3DS
 
 enum {
-	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_FLONG, PZ_FSTEP, PZ_SPRDMA, PZ_DECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO,
+	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_FLONG, PZ_FSTEP, PZ_FFIN, PZ_SPRDMA, PZ_DECSPR, PZ_RECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_COPWR, PZ_BLITTER, PZ_AUDIO,
 	PZ_DRAW, PZ_PLANAR, PZ_HAM, PZ_SPRITE, PZ_LINE, PZ_FLIP, PZ_SLEEP,
 	PZ_MAX
 };
@@ -96,6 +99,11 @@ enum {
 	PC_NO_NRPLANES,		/* ... number of planes differs from the one of the line so far */
 	PC_NO_COUNT,		/* ... fewer clocks left than one fetch start */
 	PC_FLUSH,		/* flush_display calls that shifted pixels out (toscr_0) */
+	PC_SPR_CALLS,		/* decide_sprites calls that got past the early return (a sprite armed, not yet decided up to this point) */
+	PC_SPR_REC,		/* sprites recorded (record_sprite calls) */
+	PC_SPR_PIX,		/* iterations of the pixel loop of record_sprite_1 (up to the last non-transparent pixel of each 16 pixel word) */
+	PC_SPR_ATT,		/* recorded sprites with the attach bit (the extra pass over the whole sprite width) */
+	PC_COP_STEPS,		/* iterations of the 2-clock loop of update_copper */
 	PC_MAX
 };
 extern unsigned prof_ctr[PC_MAX];

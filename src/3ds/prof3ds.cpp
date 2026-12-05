@@ -17,7 +17,7 @@ unsigned prof_ctr[PC_MAX];
 #define TICKS_PER_SEC	268111856ULL
 
 static const char *const zone_name[PZ_MAX] = {
-	"other", "cpu", "custom", "hsync", "decide", "fetch", "flong", "fstep", "sprdma", "decspr", "copsync", "vsync", "copper", "blitter", "audio", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
+	"other", "cpu", "custom", "hsync", "decide", "fetch", "flong", "fstep", "ffin", "sprdma", "decspr", "recspr", "copsync", "vsync", "copper", "copwr", "blitter", "audio", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
 };
 
 /* cost of one svcGetSystemTick() call in ticks*1000 (measured once) */
@@ -38,7 +38,7 @@ static unsigned long long tick_cost_milli(void)
 void prof_log_report(unsigned frames)
 {
 	if (!frames) return;
-	char line[800];
+	char line[1000];
 	int n = 0;
 	unsigned long long total = 0, enters = 0;
 	for (int z = 0; z < PZ_MAX; z++) { total += prof_acc[z]; enters += prof_cnt[z]; }
@@ -47,7 +47,7 @@ void prof_log_report(unsigned frames)
 	for (int z = 0; z < PZ_MAX; z++) {
 		unsigned long long us = prof_acc[z] * 1000000ULL / TICKS_PER_SEC / frames;
 		n += snprintf(line + n, sizeof(line) - n, " %s %llu", zone_name[z], us);
-		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_FLONG || z == PZ_FSTEP || z == PZ_COPPER || z == PZ_BLITTER || z == PZ_AUDIO)
+		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_FLONG || z == PZ_FSTEP || z == PZ_FFIN || z == PZ_RECSPR || z == PZ_COPPER || z == PZ_COPWR || z == PZ_BLITTER || z == PZ_AUDIO)
 			n += snprintf(line + n, sizeof(line) - n, "(%u)", prof_cnt[z] / frames);
 	}
 	/* every zone entry and exit reads the tick once: 2 reads per entry */
@@ -60,6 +60,9 @@ void prof_log_report(unsigned frames)
 		prof_ctr[PC_FETCH_CALLS] / frames, prof_ctr[PC_FETCH_CYCLES] / frames, prof_ctr[PC_ONE_PRE] / frames, prof_ctr[PC_ONE_TAIL] / frames,
 		prof_ctr[PC_LONG] / frames, prof_ctr[PC_LONG_CYCLES] / frames, prof_ctr[PC_NO_PLFSTOP] / frames, prof_ctr[PC_NO_DDFCHG] / frames,
 		prof_ctr[PC_NO_DMA] / frames, prof_ctr[PC_NO_ALIGN] / frames, prof_ctr[PC_NO_DELAY] / frames, prof_ctr[PC_NO_NRPLANES] / frames, prof_ctr[PC_NO_COUNT] / frames, prof_ctr[PC_FLUSH] / frames);
+	log3ds("sprites/copper (per frame): decide_sprites past the early return %u | sprites recorded %u, attached %u | pixel loop iterations %u | copper loop steps (2 clocks each) %u, register writes %u",
+		prof_ctr[PC_SPR_CALLS] / frames, prof_ctr[PC_SPR_REC] / frames, prof_ctr[PC_SPR_ATT] / frames, prof_ctr[PC_SPR_PIX] / frames,
+		prof_ctr[PC_COP_STEPS] / frames, prof_cnt[PZ_COPWR] / frames);
 	memset(prof_acc, 0, sizeof(prof_acc));
 	memset(prof_cnt, 0, sizeof(prof_cnt));
 	memset(prof_ctr, 0, sizeof(prof_ctr));

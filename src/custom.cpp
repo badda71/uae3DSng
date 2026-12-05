@@ -1480,10 +1480,11 @@ static void update_fetch (int until, int fm)
 	}
 
 	if ((until >= maxhpos) && (passed_plfstop == 2)) {
+		PROF_ZONE(PZ_FFIN);
 		finish_final_fetch (pos, fm);
 		return;
 	}
-	flush_display (fm);
+	{ PROF_ZONE(PZ_FFIN); flush_display (fm); }
 }
 
 static __inline__ void decide_fetch (int hpos)
@@ -1787,6 +1788,7 @@ static __inline__ void record_sprite_1 (uae_u16 *_GCCRES_ buf, uae_u32 datab, in
 			}
 		}
 	}
+	PROF_ADD(PC_SPR_PIX, j);
 }
 
 /* DATAB contains the sprite data; 16 pixels in two-bit packets.  Bits 0/1
@@ -1855,6 +1857,7 @@ static _INLINE_ void record_sprite (int line, int num, int sprxp, uae_u16 *_GCCR
        low order bit records whether the attach bit was set for this pair.  */
 	
 	if (ctl & (num << 7) & 0x80) {
+		PROF_COUNT(PC_SPR_ATT);
 		uae_u8 state = 0x03 << (num & ~1);
 		uae_u8 *stb1 = spixstate.bytes + word_offs;	
 		for (i = 0; i < width; i += 8) {
@@ -1883,6 +1886,7 @@ static _INLINE_ void decide_sprites (int hpos)
 	
 	if ((framecnt != 0) || (hpos < 0x14) || (nr_armed == 0) || (point == last_sprite_point))
 		return;
+	PROF_COUNT(PC_SPR_CALLS);
 	
 	decide_diw (hpos);
 	decide_line (hpos);
@@ -1915,9 +1919,12 @@ static _INLINE_ void decide_sprites (int hpos)
 		nrs[j] = i;
 		count++;
 	}
+	{ PROF_ZONE(PZ_RECSPR);
 	for (i = 0; i < count; i++) {
 		int nr = nrs[i];    
+		PROF_COUNT(PC_SPR_REC);
 		record_sprite (next_lineno, nr, spr[nr].xpos, sprdata[nr], sprdatb[nr], sprctl[nr]);
+	}
 	}
 	last_sprite_point = point;
 }
@@ -3281,6 +3288,7 @@ static _INLINE_ void perform_copper_write (int old_hpos)
 		cop_state.state = COP_read1_in2;
 	} else
 	{
+		PROF_ZONE(PZ_COPWR);
 		custom_wput_1 (old_hpos, address, cop_state.saved_i2);
 	}
 }
@@ -3329,6 +3337,7 @@ static _INLINE_ void update_copper (int until_hpos)
 		
 		if (c_hpos >= until_hpos)
 			break;
+		PROF_COUNT(PC_COP_STEPS);
 		
 		/* So we know about the fetch state.  */
 		decide_line (c_hpos);
