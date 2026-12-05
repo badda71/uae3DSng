@@ -292,6 +292,27 @@ static int src_pixel, ham_src_pixel;
 static int unpainted;
 static int seen_sprites;
 
+/* AGA dual playfield (linetoscr.h): the per-pixel steps "second table, compare, offset of the second playfield, BPLCON4 xor"
+   only depend on three values that stay the same for many lines, so they are folded into one table, rebuilt when one of them changes. */
+static int dpf_aga_final[256];
+static unsigned dpf_aga_key = ~0u;
+static __inline__ const int *dpf_aga_table (int xor_val)
+{
+	unsigned key = (bpldualpfpri ? 1u : 0u) | ((unsigned)bpldualpf2of << 1) | ((unsigned)xor_val << 4);
+	if (key != dpf_aga_key) {
+		const int *lookup = bpldualpfpri ? dblpf_ind2_aga : dblpf_ind1_aga;
+		const int *lookup_no = bpldualpfpri ? dblpf_2nd2 : dblpf_2nd1;
+		for (int i = 0; i < 256; i++) {
+			int val = lookup[i];
+			if (lookup_no[i] == 2)
+				val += dblpfofs[bpldualpf2of];
+			dpf_aga_final[i] = val ^ xor_val;
+		}
+		dpf_aga_key = key;
+	}
+	return dpf_aga_final;
+}
+
 #define TYPE uae_u16
 
 #define LNAME linetoscr_16
@@ -730,6 +751,7 @@ static __inline__ void gen_pfield_tables (void)
       (i & 0x3000) ? 0x40 :
       (i & 0xC000) ? 0x80 : 0;
   }
+	dpf_aga_key = ~0u;
 }
 
 static void draw_sprites_normal_sp_lo_nat(struct sprite_entry *_GCCRES_ e)

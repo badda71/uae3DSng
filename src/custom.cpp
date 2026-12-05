@@ -1227,10 +1227,87 @@ STATIC_INLINE void do_long_fetch (int nwords, int dma, int fm)
 }
 
 
+/* Bulk version of flush_plane_data for the AGA fetch modes.
+ *
+ * The four toscr_1 calls below shift out N = 64 - out_nbits bits (33..64) of every plane's display register and complete two
+ * 32 bit words.  Stepping through them does the same 64 bit extraction and 128 bit shift four times per plane.  Seen from the
+ * start, the shifted-out stream is simply bits [W-N, W) of the original register read as one number (W = fetch width + the
+ * plane's scroll delay, bits below 0 are zero), so one extraction gives both words and one shift of N gives the new register.
+ *
+ * Bit exact only while toscr_3_aga reads inside the register and takes no "off1 == 3" shortcut: delay <= 32 (fm 1) / 31 (fm 2).
+ * Larger delays do not happen in practice; they take the stepping path. */
+static __inline__ int flush_plane_data_aga (int fm)
+{
+	const int o = out_nbits;
+	const int n = 64 - o;
+	const int nw = 2 * fm;
+	uae_u32 *dst = (uae_u32 *)(line_data[next_lineno]) + out_offs;
+	int i;
+
+	for (i = 0; i < toscr_nr_planes; i++) {
+		uae_u32 *r = todisplay[i] + 4;
+		int lo = (16 << fm) + toscr_delay[i & 1] - n;
+		uae_u64 v;
+		uae_u32 a, b;
+
+		if (lo >= 0) {
+			int q = lo >> 5, sh = lo & 31;
+			uae_u32 w0 = r[q];
+			uae_u32 w1 = (q + 1 < nw) ? r[q + 1] : 0;
+			v = ((uae_u64)w1 << 32) | w0;
+			if (sh) {
+				uae_u32 w2 = (q + 2 < nw) ? r[q + 2] : 0;
+				v = (v >> sh) | ((uae_u64)w2 << (64 - sh));
+			}
+		} else
+			v = (((uae_u64)r[1] << 32) | r[0]) << -lo;
+		if (n < 64)
+			v &= (((uae_u64)1) << n) - 1;
+
+		a = (o ? outword[i] << (32 - o) : 0) | (uae_u32)(v >> 32);
+		b = (uae_u32)v;
+		outword[i] = b;
+
+		/* the display register moves on by n bits */
+		if (n == 64) {
+			if (nw == 4) {
+				r[2] = r[0]; r[3] = r[1];
+			}
+			r[0] = 0; r[1] = 0;
+		} else {
+			int bs = n - 32;
+			if (nw == 4) {
+				r[3] = (r[2] << bs) | (r[1] >> (32 - bs));
+				r[2] = (r[1] << bs) | (r[0] >> (32 - bs));
+			}
+			r[1] = r[0] << bs;
+			r[0] = 0;
+		}
+
+		if (i < thisline_decision.nr_planes) {
+			uae_u32 *d = dst + i * (MAX_WORDS_PER_LINE >> 1);
+			d[0] = a;
+			d[1] = b;
+		}
+	}
+	/* planes that are written but not shifted keep their old outword in both words */
+	for (; i < thisline_decision.nr_planes; i++) {
+		uae_u32 *d = dst + i * (MAX_WORDS_PER_LINE >> 1);
+		d[0] = outword[i];
+		d[1] = outword[i];
+	}
+	out_offs += 2;
+	out_nbits = 0;
+	return n >> (1 + toscr_res);
+}
+
 STATIC_INLINE int flush_plane_data (int fm)
 {
 	int i = 0;
 	int fetchwidth = 16 << fm;
+
+	if (fm != 0 && toscr_delay[0] <= (fm == 1 ? 32 : 31) && toscr_delay[1] <= (fm == 1 ? 32 : 31))
+		return flush_plane_data_aga (fm);
 
 	if (out_nbits <= 16) {
 		i += 16;
@@ -1770,6 +1847,29 @@ static __inline__ void record_sprite_1 (uae_u16 *_GCCRES_ buf, uae_u32 datab, in
 				    unsigned int mask, int do_collisions, uae_u32 collision_mask)
 {
 	int j = 0;
+	/* The usual case (no sprite collision detection, no super hires sprites) with the conditions taken out of the loop;
+	   exactly the same stores as the general loop below, including the second store of the doubled pixel. */
+	if (!do_collisions && mask == 0) {
+		const int sh = 2 * num;
+		if (dbl) {
+			while (datab) {
+				unsigned int tmp = *buf | ((datab & 3) << sh);
+				buf[0] = tmp;
+				buf[1] = tmp;
+				buf += 2;
+				j++;
+				datab >>= 2;
+			}
+		} else {
+			while (datab) {
+				*buf++ |= (datab & 3) << sh;
+				j++;
+				datab >>= 2;
+			}
+		}
+		PROF_ADD(PC_SPR_PIX, j);
+		return;
+	}
 	while (datab) {
 		unsigned int tmp = *buf;
 		unsigned int col = (datab & 3) << (2 * num);
@@ -1859,18 +1959,18 @@ static _INLINE_ void record_sprite (int line, int num, int sprxp, uae_u16 *_GCCR
 	if (ctl & (num << 7) & 0x80) {
 		PROF_COUNT(PC_SPR_ATT);
 		uae_u8 state = 0x03 << (num & ~1);
-		uae_u8 *stb1 = spixstate.bytes + word_offs;	
-		for (i = 0; i < width; i += 8) {
-			stb1[0] |= state;
-			stb1[1] |= state;
-			stb1[2] |= state;
-			stb1[3] |= state;
-			stb1[4] |= state;
-			stb1[5] |= state;
-			stb1[6] |= state;
-			stb1[7] |= state;
-			stb1 += 8;
+		/* OR the attach state into width (rounded up to a multiple of 8) bytes, a longword at a time where it is aligned */
+		int pos = word_offs;
+		int end = pos + ((width + 7) & ~7);
+		uae_u32 state4 = (uae_u32)state * 0x01010101u;
+		while (pos < end && (pos & 3))
+			spixstate.bytes[pos++] |= state;
+		while (pos + 4 <= end) {
+			spixstate.words[pos >> 2] |= state4;
+			pos += 4;
 		}
+		while (pos < end)
+			spixstate.bytes[pos++] |= state;
 		e->has_attached = 1;
 	}
 }

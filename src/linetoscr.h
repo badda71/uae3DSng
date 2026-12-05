@@ -26,19 +26,14 @@ static __inline__ int LNAME (int spix, int dpix, int stoppos)
    } else if (bpldualpf) {
 #if AGA
       /* AGA Dual playfield */
-      int *lookup = bpldualpfpri ? dblpf_ind2_aga : dblpf_ind1_aga;
-      int *lookup_no = bpldualpfpri ? dblpf_2nd2 : dblpf_2nd1;
+      const int *final = dpf_aga_table (xor_val);
       while (dpix < stoppos) {
-            int pixcol = pixdata.apixels[spix];
             TYPE d;
             if (spriteagadpfpixels[spix]) {
                d = colors_for_drawing.acolors[spriteagadpfpixels[spix]];
                spriteagadpfpixels[spix]=0;
             } else {
-               int val = lookup[pixcol];
-               if (lookup_no[pixcol] == 2)  val += dblpfofs[bpldualpf2of];
-               val ^= xor_val;
-               d = colors_for_drawing.acolors[val];
+               d = colors_for_drawing.acolors[final[pixdata.apixels[spix]]];
             }
             spix += SRC_INC;
             buf[dpix++] = d;
