@@ -1414,6 +1414,14 @@ static void update_fetch (int until, int fm)
 		int ddf2 = ((ddfstop_to_test - offs + fetchunit - 1) & ~fetchunit_mask) + offs;
 		int ddf3 = ddf2 + fetchunit;
 		int stop = until < ddf2 ? until : until < ddf3 ? ddf2 : ddf3;
+		/* The last fetch unit (the one after DDFSTOP) can be taken by the fast path as well, as soon as `until` is behind all
+		   of its fetch cycles: what is left of it is idle. Otherwise a whole line end (up to 35 clocks with 64 bit fetch) was
+		   stepped one clock at a time. Stopping short of those fetch cycles would add the modulo (add_modulos below) too early.
+		   Only when DDFSTRT is aligned to the fetch unit: with an unaligned one (e.g. 0x24 with 32 bit fetch) the fast path
+		   and the one-clock steps place the pixels one byte apart (checked against the steps with a host test), so the last
+		   unit stays with the steps there, as before. */
+		if (until < ddf3 && until >= ddf2 + fetch_modulo_cycle + fm_maxplane && ((plfstrt - HARD_DDF_START) & fetchstart_mask) == 0)
+			stop = until;
 		int count;
 
 		count = stop - pos;
