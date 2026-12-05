@@ -9,6 +9,8 @@
  *   hsync    hsync_handler: what is left of the per-line work after the parts below (collisions, CIA, floppy, ...)
  *   decide   finish_decisions/reset_decisions at the end of a line (display window, sprites, colour table) without the fetch below
  *   fetch    update_fetch: the bitplane DMA / shifter emulation (also triggered by CPU register writes)
+ *   sprdma   do_sprites: sprite DMA (the 8 sprites' fetches of one line), wherever it is called from
+ *   decspr   decide_sprites: sorting and recording the sprites of a line (not drawing them: that is `sprite`)
  *   copsync  sync_copper_with_cpu and compute_spcflag_copper at the end of a line (not the copper's own work: that is copper)
  *   vsync    vsync_handler (per-frame bookkeeping), without draw/flip/sleep
  *   copper   the copper (update_copper)
@@ -36,7 +38,7 @@
 #ifdef DIAG3DS
 
 enum {
-	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO,
+	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_SPRDMA, PZ_DECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_BLITTER, PZ_AUDIO,
 	PZ_DRAW, PZ_PLANAR, PZ_HAM, PZ_SPRITE, PZ_LINE, PZ_FLIP, PZ_SLEEP,
 	PZ_MAX
 };
@@ -76,11 +78,34 @@ struct ProfZone {
 };
 #define PROF_ZONE(z)	ProfZone prof_zone_guard(z)
 
+/* event counters for the `fetch:` line (counted where PROF_COUNT/PROF_ADD stand, cleared by prof_log_report) */
+enum {
+	PC_FETCH_CALLS,		/* update_fetch calls that got past the early return */
+	PC_FETCH_CYCLES,	/* colour clocks they had to cover (until - last_fetch_hpos) */
+	PC_ONE_PRE,		/* ONE_FETCH steps before the fast path (aligning to a plane-0 fetch) */
+	PC_ONE_TAIL,		/* ONE_FETCH steps after it (or all of them if the fast path was not taken) */
+	PC_LONG,		/* do_long_fetch calls (the fast path) */
+	PC_LONG_CYCLES,		/* colour clocks they covered */
+	PC_NO_PLFSTOP,		/* fast path refused: already past the end of the fetch (passed_plfstop) */
+	PC_NO_DDFCHG,		/* ... DDFSTRT/DDFSTOP written on this or the previous line (ddf_change) */
+	PC_NO_DMA,		/* ... bitplane DMA off */
+	PC_NO_ALIGN,		/* ... fetch cycle not at the start of a fetch unit */
+	PC_NO_DELAY,		/* ... scroll delay (BPLCON1) differs from the one in use */
+	PC_NO_NRPLANES,		/* ... number of planes differs from the one of the line so far */
+	PC_NO_COUNT,		/* ... fewer clocks left than one fetch start */
+	PC_MAX
+};
+extern unsigned prof_ctr[PC_MAX];
+#define PROF_COUNT(c)	(prof_ctr[c]++)
+#define PROF_ADD(c, n)	(prof_ctr[c] += (unsigned)(n))
+
 /* writes the `zones:` line for `frames` frames and clears the counters (sdlgfx.cpp, after the speed line) */
 void prof_log_report(unsigned frames);
 
 #else
 #define PROF_ZONE(z)	((void)0)
+#define PROF_COUNT(c)	((void)0)
+#define PROF_ADD(c, n)	((void)0)
 #endif
 
 #endif

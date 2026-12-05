@@ -356,6 +356,11 @@ Runtime risks I already know of are listed below; expect more once it runs on ha
   rows that hold picture (`lines` rounded up to 8; the transfer flips vertically, so they are written to the last `lines` rows of the texture, byte for byte what a full transfer writes there) and flushes only that range.
   Expected: back to about 0.7 ms (-0.5 ms per frame); **not verified on hardware** (a wrong offset would show as a shifted or empty picture). (2) The `cia`/`disk` zones are gone (their entries cost more than the work) and
   `hsync` is split into `decide` (finish_decisions/reset_decisions), `fetch` (update_fetch: the bitplane DMA/shifter emulation) and `copsync`, to find out what the 4.5-9 ms are.
+  **Second zone logs (build 2011f36: AB2, Aladdin, Zool 2):** `flip` is 0.49 ms (fix confirmed on hardware, top and bottom screen fine). The bitplane fetch emulation is the largest single cost: `fetch` 4.4 (AB2 in slow scenes 6.5),
+  5.1 (Aladdin), 2.8 (Zool 2) ms per frame, `decide` another 1.6-3.6 ms, `hsync` itself only 1.2-1.4, `copsync` 0.3-0.6, `cpu` 5-10 ms (1000-1300 `m68k_emulate` calls a frame), `copper` 2.8-3.1 (Aladdin), `audio` 2.0-2.8 (about half of
+  it is the timing: 2000-2800 entries a frame). About 17-25 us per line in `fetch` is what the one-clock-at-a-time path (`ONE_FETCH`) costs, so the fast path (`do_long_fetch`, taken only when ddf_change, alignment, scroll delay and plane count
+  all agree) is probably refused most of the time in scrolling AGA games. Next build counts that (`fetch (per frame):` line, B4), adds sprdma/decspr zones and a display-register dump (B5) for the Aladdin right-edge strip
+  (7-8 px at the right of the playfield show the copper gradient, colour 0, where there is no bitplane data; the left border is black).
   Next: logs with these zones, then optimize what they show (candidates: the fetch emulation, `line` for AGA dual playfield (Zool), the copper/sprite paths (Aladdin), audio mixing, compiler flags -O2 vs -O3 / LTO).
 
 ## WHDLoad .lha installation (branch `whdload-lha`, experimental)

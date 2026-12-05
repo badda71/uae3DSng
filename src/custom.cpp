@@ -1370,6 +1370,8 @@ static void update_fetch (int until, int fm)
 	if ((ddfstop >= last_fetch_hpos) && (plfstop < HARD_DDF_STOP))
 		ddfstop_to_test = plfstop;
 
+	PROF_COUNT(PC_FETCH_CALLS);
+	PROF_ADD(PC_FETCH_CYCLES, until - last_fetch_hpos);
 	compute_toscr_delay();
 	update_toscr_planes();
 
@@ -1393,6 +1395,7 @@ static void update_fetch (int until, int fm)
 			break;
 
 		fetch_state = fetch_started;
+		PROF_COUNT(PC_ONE_PRE);
 		if (ONE_FETCH(pos, ddfstop_to_test, dma, fm))
 		   return;
 	}
@@ -1418,6 +1421,8 @@ static void update_fetch (int until, int fm)
 				compute_delay_offset (pos);
 				compute_toscr_delay_1 ();
 			}
+			PROF_COUNT(PC_LONG);
+			PROF_ADD(PC_LONG_CYCLES, count);
 			do_long_fetch (count >> (3 - toscr_res), dma, fm);
 
 	    /* This must come _after_ do_long_fetch so as not to confuse flush_display
@@ -1434,12 +1439,28 @@ static void update_fetch (int until, int fm)
 			pos += count;
 			fetch_cycle += count;
 		}
+#ifdef DIAG3DS
+		else
+			PROF_COUNT(PC_NO_COUNT);
+#endif
 	}
+#ifdef DIAG3DS
+	else {
+		/* why was the fast path not taken? (first reason in the order of the test above) */
+		if (passed_plfstop) PROF_COUNT(PC_NO_PLFSTOP);
+		else if ((ddf_change == vpos) || (ddf_change + 1 == vpos)) PROF_COUNT(PC_NO_DDFCHG);
+		else if (!dma) PROF_COUNT(PC_NO_DMA);
+		else if ((fetch_cycle & fetchstart_mask) != (fm_maxplane & fetchstart_mask)) PROF_COUNT(PC_NO_ALIGN);
+		else if ((toscr_delay[0] != toscr_delay1x) || (toscr_delay[1] != toscr_delay2x)) PROF_COUNT(PC_NO_DELAY);
+		else PROF_COUNT(PC_NO_NRPLANES);
+	}
+#endif
 
 	for (; pos < until; pos++) {
 		if (fetch_state == fetch_was_plane0)
 			beginning_of_plane_block (pos, fm);
 		fetch_state = fetch_started;
+		PROF_COUNT(PC_ONE_TAIL);
 		if (ONE_FETCH(pos, ddfstop_to_test, dma, fm))
 		   return;
 	}
@@ -1839,6 +1860,7 @@ static _INLINE_ void record_sprite (int line, int num, int sprxp, uae_u16 *_GCCR
 
 static _INLINE_ void decide_sprites (int hpos)
 {
+	PROF_ZONE(PZ_DECSPR);
 	int nrs[MAX_SPRITES], posns[MAX_SPRITES];
 	int count, i;
 	int point = hpos << 1;
@@ -3648,6 +3670,7 @@ static __inline__ void do_sprites_1 (int num, int cycle, int hpos)
 
 static _INLINE_ void do_sprites (int hpos)
 {
+	PROF_ZONE(PZ_SPRDMA);
     int maxspr, minspr;
     int i;
 
@@ -4131,6 +4154,19 @@ void dumpcustom (void)
     write_log ("COP1LC: %08lx, COP2LC: %08lx\n", (unsigned long)cop1lc, (unsigned long)cop2lc);
     write_log ("DIWSTRT: %04x DIWSTOP: %04x DDFSTRT: %04x DDFSTOP: %04x\n",
 	       (unsigned int)diwstrt, (unsigned int)diwstop, (unsigned int)ddfstrt, (unsigned int)ddfstop);
+#ifdef DIAG3DS
+    /* the rest of the display state, for pictures that do not look like on the real machine (DEBUG_CHANGES.md B5) */
+    write_log ("BPLCON0-4: %04x %04x %04x %04x %04x FMODE: %04x BPL1MOD: %04x BPL2MOD: %04x | fetchmode %d, res %d, planes %d, sprite res %d, sprite width %d\n",
+	       bplcon0, bplcon1, bplcon2, bplcon3, bplcon4, (unsigned int)fmode, (unsigned int)(uae_u16)bpl1mod, (unsigned int)(uae_u16)bpl2mod,
+	       fetchmode, (int)res_bplcon0, (int)planes_bplcon0, (int)sprres, (int)sprite_width);
+    for (int l = 0; l < 6; l++) {
+	int ln = (l < 3) ? 40 + l * 4 : 140 + (l - 3) * 40;    /* a few lines of the last drawn frame: top part and further down */
+	struct decision *d = line_decisions + ln;
+	write_log ("line %3d: plf %d..%d len %d, diw %d..%d, planes %d, res %d, ham %u, bplcon0/2/3/4 %04x %04x %04x %04x, colour changes %d, sprites %d\n",
+		   ln, d->plfleft, d->plfright, d->plflinelen, d->diwfirstword, d->diwlastword, (int)d->nr_planes, (int)d->bplres, d->ham_seen,
+		   d->bplcon0, d->bplcon2, d->bplcon3, d->bplcon4, curr_drawinfo[ln].nr_color_changes, curr_drawinfo[ln].nr_sprites);
+    }
+#endif
 }
 
 
