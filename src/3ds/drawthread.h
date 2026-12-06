@@ -34,6 +34,8 @@ void drawthread_finish(int limit);          /* emulation thread: lines below `li
 
 extern unsigned long drawthread_busy_us;    /* diagnostics: time the thread spent drawing since the last speed line (read by sdlgfx.cpp) */
 extern unsigned long drawthread_wait_us;    /* diagnostics: time the emulation waited in drawthread_finish() */
+extern unsigned long drawthread_wait_max_us; /* diagnostics: the longest single wait, and how many waits took more than 1 ms */
+extern unsigned long drawthread_slow_waits;
 
 #ifdef __cplusplus
 }
