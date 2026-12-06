@@ -7,6 +7,7 @@
   * Copyright 1996, 1997 Stefan Reinauer, Christian Schmitt
   */
 
+#include "prof3ds.h"
 #include "sysconfig.h"
 #include "sysdeps.h"
 #include <assert.h>
@@ -853,6 +854,7 @@ static void cia_wait (void)
 uae_u32 REGPARAM2 cia_bget (uaecptr addr)
 {
    int r = (addr & 0xf00) >> 8;
+   PROF_POLL_CIA (addr);
    cia_wait ();
    switch ((addr >> 12) & 3)
    {
@@ -869,6 +871,7 @@ uae_u32 REGPARAM2 cia_bget (uaecptr addr)
 uae_u32 REGPARAM2 cia_wget (uaecptr addr)
 {
    int r = (addr & 0xf00) >> 8;
+   PROF_POLL_CIA (addr);
    cia_wait ();
    switch ((addr >> 12) & 3)
    {

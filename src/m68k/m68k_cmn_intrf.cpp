@@ -33,6 +33,7 @@ int in_m68k_go = 0;
 
 static int do_specialties (int cycles)
 {
+	PROF_ZONE(PZ_SPEC);
     if (mispcflags & SPCFLAG_COPPER)
     {
         do_copper ();
@@ -95,7 +96,16 @@ static void m68k_run (void)
 		cycles >>= 8;
 
 		last_currcycle = currcycle;
+#ifdef DIAG3DS
+		{	/* the PC the chunk stopped at, its 68k cycles and its custom/CIA register reads go to the 68k profile (pcprof3ds.cpp) */
+			PROF_ZONE(PZ_CPU);
+			unsigned polls0 = prof_polls;
+			m68k_emulate(cycles);
+			pcprof_chunk(m68k_get_pc(), M68KCONTEXT.cycles_counter - cycles_actual, prof_polls - polls0);
+		}
+#else
 		{ PROF_ZONE(PZ_CPU); m68k_emulate(cycles); }
+#endif
       
 		cycles = (M68KCONTEXT.cycles_counter - cycles_actual) << 8;
     // In m68k_emulate, calls to cia_wait() may occur and some cycles are added to currcycle.

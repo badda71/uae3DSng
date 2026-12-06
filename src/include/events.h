@@ -10,6 +10,7 @@
   */
 
 #include "rpt.h"
+#include "prof3ds.h"
 
 extern void reset_frame_rate_hack (void);
 extern int rpt_available;
@@ -53,11 +54,13 @@ static __inline__ void do_cycles_slow (unsigned long cycles_to_add)
 {
     while ((nextevent - currcycle) <= cycles_to_add) {
         int i;
+        PROF_ZONE(PZ_EVT);
         cycles_to_add -= (nextevent - currcycle);
         currcycle = nextevent;
 
         for (i = 0; i < ev_max; i++) {
 	    if (eventtab[i].active && eventtab[i].evtime == currcycle) {
+		PROF_COUNT(PC_EVT0 + i);
 		(*eventtab[i].handler)();
 	    }
 	}

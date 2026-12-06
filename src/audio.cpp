@@ -593,20 +593,25 @@ void check_prefs_changed_audio (void)
 	if (!next_sample_evtime) { \
 		next_sample_evtime = scaled_sample_evtime; \
 		if (produce_sound >= 2) { \
+			PROF_COUNT(PC_AUD_SMP); \
 			SAMPLE_HANDLER \
 		} \
 	} \
 
 
 #define RUN_HANDLERS \
-	if (!EVTIME0 && STATE0) \
-	    audio_handler_0(); \
-	if (!EVTIME1 && STATE1) \
-	    audio_handler_1(); \
-	if (!EVTIME2 && STATE2) \
-	    audio_handler_2(); \
-	if (!EVTIME3 && STATE3) \
-	    audio_handler_3(); \
+	if (!EVTIME0 && STATE0) { \
+	    PROF_COUNT(PC_AUD_HDL); \
+	    audio_handler_0(); } \
+	if (!EVTIME1 && STATE1) { \
+	    PROF_COUNT(PC_AUD_HDL); \
+	    audio_handler_1(); } \
+	if (!EVTIME2 && STATE2) { \
+	    PROF_COUNT(PC_AUD_HDL); \
+	    audio_handler_2(); } \
+	if (!EVTIME3 && STATE3) { \
+	    PROF_COUNT(PC_AUD_HDL); \
+	    audio_handler_3(); } \
 
 
 void update_audio (void)
@@ -628,7 +633,7 @@ void update_audio (void)
 
 void audio_evhandler (void)
 {
-	PROF_ZONE(PZ_AUDIO);
+	PROF_ZONE(PZ_AUDEV);
 	if (produce_sound)
 	{
 		update_audio ();
@@ -640,6 +645,7 @@ void audio_evhandler (void)
 
 void AUDxDAT (int nr, uae_u16 v)
 {
+    PROF_COUNT(PC_AUD_REGW);
     struct audio_channel_data *cdp = audio_channel + nr;
 
     if (produce_sound)
@@ -658,6 +664,7 @@ void AUDxDAT (int nr, uae_u16 v)
 
 void AUDxLCH (int nr, uae_u16 v)
 {
+    PROF_COUNT(PC_AUD_REGW);
     if (produce_sound)
     	update_audio ();
 
@@ -666,6 +673,7 @@ void AUDxLCH (int nr, uae_u16 v)
 
 void AUDxLCL (int nr, uae_u16 v)
 {
+    PROF_COUNT(PC_AUD_REGW);
     if (produce_sound)
     	update_audio ();
 
@@ -675,6 +683,7 @@ void AUDxLCL (int nr, uae_u16 v)
 #define MIN_ALLOWED_PERIOD 16
 void AUDxPER (int nr, uae_u16 v)
 {
+    PROF_COUNT(PC_AUD_REGW);
     unsigned long per = v * CYCLE_UNIT;
 
     if (produce_sound)
@@ -703,6 +712,7 @@ void AUDxPER (int nr, uae_u16 v)
 
 void AUDxLEN (int nr, uae_u16 v)
 {
+    PROF_COUNT(PC_AUD_REGW);
     if (produce_sound)
     	update_audio ();
     audio_channel[nr].len = v;
@@ -710,6 +720,7 @@ void AUDxLEN (int nr, uae_u16 v)
 
 void AUDxVOL (int nr, uae_u16 v)
 {
+    PROF_COUNT(PC_AUD_REGW);
     int v2 = v & 64 ? 63 : v & 63;
 
     if (produce_sound)
@@ -782,7 +793,7 @@ void check_dma_audio(void)
 
 void fetch_audio(void)
 {
-	PROF_ZONE(PZ_AUDIO);
+	PROF_ZONE(PZ_AUDFETCH);
 #ifdef UNROLL_LOOPS
 	struct audio_channel_data *cdp;
 	FETCH_AUDIO(0)

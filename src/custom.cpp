@@ -364,7 +364,7 @@ static _INLINE_ void remember_ctable (void)
 	if (remembered_color_entry == -1) {
 		/* The colors changed since we last recorded a color map. Record a
 		 * new one. */
-		color_reg_cpy (curr_color_tables + next_color_entry, &current_colors);
+		{ PROF_ZONE(PZ_PALCPY); color_reg_cpy (curr_color_tables + next_color_entry, &current_colors); }
 		remembered_color_entry = next_color_entry++;
 	}
 	thisline_decision.ctable = remembered_color_entry;
@@ -1670,6 +1670,7 @@ static _INLINE_ void record_color_change (int hpos, int regno, unsigned long val
 	/* Early positions don't appear on-screen. */
 	if ((framecnt != 0) || (vpos < minfirstline) || (hpos < HARD_DDF_START))
 		return;
+	PROF_COUNT(PC_COL_REC);
 	
 	decide_diw (hpos);
 	decide_line (hpos);
@@ -3097,8 +3098,12 @@ static _INLINE_ void COLOR_WRITE (int hpos, uae_u16 v, int num)
 			cb = b + (b << 4);
 		}
 		cval = (cr << 16) | (cg << 8) | cb;
-		if (cval == current_colors.color_regs_aga[colreg])
+		if (cval == current_colors.color_regs_aga[colreg]) {
+			PROF_COUNT(PC_COL_SAME);
 			return;
+		}
+		PROF_COUNT(PC_COL_CHG);
+		PROF_COUNT_COP(PC_COL_COP);
 		
 		/* Call this with the old table still intact. */
 		record_color_change (hpos, colreg, cval);
@@ -3106,8 +3111,12 @@ static _INLINE_ void COLOR_WRITE (int hpos, uae_u16 v, int num)
 		current_colors.color_regs_aga[colreg] = cval;
 		current_colors.acolors[colreg] = CONVERT_RGB (cval);
 	} else {
-		if (current_colors.color_uae_regs_ecs[num] == v)
+		if (current_colors.color_uae_regs_ecs[num] == v) {
+			PROF_COUNT(PC_COL_SAME);
 			return;
+		}
+		PROF_COUNT(PC_COL_CHG);
+		PROF_COUNT_COP(PC_COL_COP);
 		/* Call this with the old table still intact. */
 		record_color_change (hpos, num, v);
 		remembered_color_entry = -1;
@@ -4379,6 +4388,7 @@ addrbank custom_bank = {
 static __inline__ uae_u32 REGPARAM2 custom_wget_1 (uaecptr addr)
 {
     uae_u16 v;
+    PROF_POLL_CUSTOM (addr & 0x1FE);
     /* Kickstart 3.1 and AGA games occasionally get stuck while
      * waiting for specific VPOS.
      * *Dirty* hack to unstuck them.

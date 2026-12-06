@@ -20,7 +20,12 @@
  *   copper   the copper (update_copper): the 2-clock stepping and the instruction decoding, without the register writes below
  *   copwr    the register writes the copper performs (custom_wput_1 from perform_copper_write: colour changes, BPLCON..., decide_line they cause)
  *   blitter  the blitter (do_blitter, blitter_handler, blitter_do_partial; with "Blitter: immediate" the whole blit)
- *   audio    update_audio/fetch_audio/audio_evhandler (Paula + the sample generation behind it)
+ *   audio    update_audio (Paula's channel state machines + the sample generation), whoever calls it
+ *   audev    audio_evhandler and schedule_audio (the audio event itself; the update_audio it makes is `audio`)
+ *   audfetch fetch_audio (the per-line audio DMA fetch)
+ *   palcpy   color_reg_cpy in remember_ctable: the copy of the whole colour table that starts a new colour table for a line (AGA: 2 KB)
+ *   evt      the event dispatch loop in do_cycles_slow (looking for the event slots that fire, events_schedule), without the handlers
+ *   spec     do_specialties (the special flags after a 68k chunk: copper, blitter-nasty, interrupts)
  *   draw     bitplanes -> screen (finish_drawing_frame): the part that is none of the following four
  *   planar   bitplanes -> chunky pixels (pfield_doline)
  *   ham      HAM decoding
@@ -43,7 +48,7 @@
 #ifdef DIAG3DS
 
 enum {
-	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_FLONG, PZ_FSTEP, PZ_FFIN, PZ_SPRDMA, PZ_DECSPR, PZ_RECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_COPWR, PZ_BLITTER, PZ_AUDIO,
+	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_FLONG, PZ_FSTEP, PZ_FFIN, PZ_SPRDMA, PZ_DECSPR, PZ_RECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_COPWR, PZ_BLITTER, PZ_AUDIO, PZ_AUDEV, PZ_AUDFETCH, PZ_PALCPY, PZ_EVT, PZ_SPEC,
 	PZ_DRAW, PZ_PLANAR, PZ_HAM, PZ_SPRITE, PZ_LINE, PZ_FLIP, PZ_SLEEP,
 	PZ_MAX
 };
@@ -54,6 +59,7 @@ extern int prof_cur;
 extern unsigned long long prof_last;
 extern unsigned long long prof_acc[PZ_MAX];
 extern unsigned prof_cnt[PZ_MAX];
+extern unsigned prof_child[PZ_MAX];	/* entries made while this zone was the current one (to take the cost of the timing out of the zone times, prof_log_report) */
 
 /* stack range of a thread whose zones are not recorded (the draw thread, drawthread.cpp: the zone state below is not thread safe;
  * its time shows as `dthread` in the speed line instead). Empty (lo == hi) unless that thread runs. */
@@ -69,6 +75,7 @@ static inline int prof_enter(int z)
 	prof_acc[prof_cur] += t - prof_last;
 	prof_last = t;
 	int prev = prof_cur;
+	prof_child[prev]++;
 	prof_cur = z;
 	prof_cnt[z]++;
 	return prev;
@@ -113,12 +120,32 @@ enum {
 	PC_SPR_PIX,		/* iterations of the pixel loop of record_sprite_1 (up to the last non-transparent pixel of each 16 pixel word) */
 	PC_SPR_ATT,		/* recorded sprites with the attach bit (the extra pass over the whole sprite width) */
 	PC_COP_STEPS,		/* iterations of the 2-clock loop of update_copper */
+	PC_COL_CHG,		/* colour register writes that changed a colour (COLOR_WRITE; the colour table copies they cause are the entries of zone palcpy) */
+	PC_COL_SAME,		/* colour register writes that left the colour unchanged */
+	PC_COL_COP,		/* ... of the changes above, the ones made by the copper */
+	PC_COL_REC,		/* record_color_change calls that were recorded (past the off-screen early return) */
+	PC_AUD_REGW,		/* audio register writes (AUDxLCH/LCL/LEN/PER/VOL/DAT, ADKCON, DMACON audio part): each one calls update_audio */
+	PC_AUD_HDL,		/* audio channel state machine steps (audio_handler_N calls) */
+	PC_AUD_SMP,		/* samples mixed (SAMPLE_HANDLER) */
+	PC_EVT0,		/* events dispatched, by slot: hsync, copper, audio, cia, blitter, disk (six counters in the order of enum ev_*) */
+	PC_EVT1, PC_EVT2, PC_EVT3, PC_EVT4, PC_EVT5,
 	PC_MAX
 };
 extern unsigned prof_ctr[PC_MAX];
 #define PROF_COUNT(c)	(prof_ctr[c]++)
 #define PROF_ADD(c, n)	(prof_ctr[c] += (unsigned)(n))
+/* counts only while the copper's register write zone is the current one (the copper performing a write) */
+#define PROF_COUNT_COP(c)	do { if (prof_cur == PZ_COPWR) prof_ctr[c]++; } while (0)
 
+/* 68k chunk sampling (pcprof3ds.cpp): called after every m68k_emulate() chunk with the PC it stopped at, the 68k cycles it ran, and
+ * how many reads of custom-chip / CIA registers (the things a busy-wait loop polls) it made. */
+extern unsigned prof_polls;			/* running count of custom/CIA register reads by the 68k (wraps; only differences are used) */
+extern unsigned prof_poll_custom[256];		/* ... custom registers by (address & 0x1FE) / 2 */
+extern unsigned prof_poll_cia[64];		/* ... CIA registers by ((address >> 8) & 15) + 16 * ((address >> 12) & 3) */
+#define PROF_POLL_CUSTOM(a)	do { prof_polls++; prof_poll_custom[((a) >> 1) & 255]++; } while (0)
+#define PROF_POLL_CIA(a)	do { prof_polls++; prof_poll_cia[(((a) >> 8) & 15) + 16 * (((a) >> 12) & 3)]++; } while (0)
+void pcprof_chunk(unsigned pc, unsigned cycles, unsigned polls);
+void pcprof_report(unsigned frames);
 /* writes the `zones:` line for `frames` frames and clears the counters (sdlgfx.cpp, after the speed line) */
 void prof_log_report(unsigned frames);
 
@@ -126,6 +153,9 @@ void prof_log_report(unsigned frames);
 #define PROF_ZONE(z)	((void)0)
 #define PROF_COUNT(c)	((void)0)
 #define PROF_ADD(c, n)	((void)0)
+#define PROF_COUNT_COP(c)	((void)0)
+#define PROF_POLL_CUSTOM(a)	((void)0)
+#define PROF_POLL_CIA(a)	((void)0)
 #endif
 
 #endif

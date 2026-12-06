@@ -48,7 +48,7 @@ extern "C" void log3ds(const char *fmt, ...)
 	if (!g_tried) log_open();
 	if (!g_log) return;
 
-	char buf[512];
+	char buf[2048];   /* the zone report lines of prof3ds.cpp are long */
 	unsigned ms = (unsigned)((svcGetSystemTick() - g_t0) / (SYSCLOCK_ARM11 / 1000));
 	int n = snprintf(buf, sizeof(buf), "[%7u] ", ms);
 	va_list ap;
