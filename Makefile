@@ -97,11 +97,16 @@ UAE_DEFS	:= -DGP2X -DPANDORA -DUSE_SDL -DUSE_AUTOCONFIG -DUSE_ZFILE -DUSE_FAME_C
 
 ARCH		:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
-# 68k core experiments (default: both off, nothing changes; `make clean` when you switch):
-#  FASTMEM=1       byte/word memory accesses of the FAME core are done inline (-DFAME_INLINE_MEM, see famec.cpp): fewer calls,
-#                  bigger code
-#  CORE_OPT=-O2    optimization level of famec.cpp only (the rest keeps OPT); -Os is the other candidate
+# 68k core build options (`make clean` when you switch):
+#  CORE_OPT=-Os    optimization level of famec.cpp only (the rest keeps OPT). Default in release builds: -Os (measured on the device:
+#                  as fast as -O2 and about 1 % faster than -O3, with 60 % less code); `CORE_OPT=-O3` or `CORE_OPT=` (empty) = the
+#                  core gets OPT like everything else. The dev build (`make`, -O0) never overrides it.
+#  FASTMEM=1       byte/word memory accesses of the FAME core are done inline (-DFAME_INLINE_MEM, see famec.cpp): bigger code,
+#                  no measurable gain on the device, off.
 # Both are named in the log banner of a DIAG=1 build.
+ifeq ($(MAKECMDGOALS),release)
+CORE_OPT ?= -Os
+endif
 CORE_FLAVOR :=
 ifneq ($(strip $(FASTMEM)),)
 	UAE_DEFS += -DFAME_INLINE_MEM

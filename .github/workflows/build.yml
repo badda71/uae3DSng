@@ -6,6 +6,7 @@
 #   release      `make release`          clean, optimized, none of the diagnostics code (what users get)
 #   diagnostics  `make release DIAG=1`   optimized, with the log file / crash dumps / speed lines built in (for bug reports)
 #   diagnostics-O2  `make release DIAG=1 OPT=-O2`   same as diagnostics but -O2 instead of -O3 (speed comparison on the device)
+#   (the 68k core, famec.cpp, is built with -Os in all variants: Makefile CORE_OPT, so OPT only changes the rest of the program)
 name: build
 on:
   push:
