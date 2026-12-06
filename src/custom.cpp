@@ -42,6 +42,7 @@
 #include "drawing.h"
 #include "savestate.h"
 #include "menu_config.h"
+#include "m68k/idleskip.h"
 
 extern int mainMenu_mouseEmulation;
 
@@ -4470,6 +4471,20 @@ uae_u32 REGPARAM2 custom_wget (uaecptr addr)
 uae_u32 REGPARAM2 custom_bget (uaecptr addr)
 {
     return (custom_wget_1 (addr & 0xfffe) >> (addr & 1 ? 0 : 8)) & 0xFF;
+}
+
+/* For the skipping of 68k wait loops (m68k/idleskip.cpp): what a byte read of DMACONR, INTENAR or INTREQR returns, without anything else
+ * a read does (they only depend on what the events change, not on the time); -1 for every other register */
+int custom_idle_peek (unsigned addr)
+{
+    uae_u16 v;
+    switch (addr & 0x1FE) {
+     case 0x002: v = DMACONR (); break;
+     case 0x01C: v = INTENAR (); break;
+     case 0x01E: v = INTREQR (); break;
+     default: return -1;
+    }
+    return (v >> (addr & 1 ? 0 : 8)) & 0xFF;
 }
 
 uae_u32 REGPARAM2 custom_lget (uaecptr addr)

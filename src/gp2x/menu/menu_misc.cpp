@@ -64,6 +64,9 @@ enum {
 	MENUMISC_CPUSPEED,
 	MENUMISC_BLITTER,
 	MENUMISC_SPRITECOLLISIONS,
+#ifdef __3DS__
+	MENUMISC_IDLESKIP,
+#endif
 #if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
 #ifdef PANDORA
 	MENUMISC_PANDORASPEED,
@@ -250,6 +253,21 @@ static void draw_miscMenu(int c)
 	  write_text_inv(tabstop6,menuLine,"On");
 	else
 	  write_text(tabstop6,menuLine,"On");
+
+#ifdef __3DS__
+	// MENUMISC_IDLESKIP
+	menuLine+=2;
+	write_text(leftMargin,menuLine,"Skip Wait Loops");
+	if ((mainMenu_idleSkip==0)&&((menuMisc!=MENUMISC_IDLESKIP)||(bb)))
+	  write_text_inv(tabstop4,menuLine,"Off");
+	else
+	  write_text(tabstop4,menuLine,"Off");
+
+	if ((mainMenu_idleSkip==1)&&((menuMisc!=MENUMISC_IDLESKIP)||(bb)))
+	  write_text_inv(tabstop6,menuLine,"On");
+	else
+	  write_text(tabstop6,menuLine,"On");
+#endif
 
 #if !defined(__PSP2__) && !defined(__SWITCH__) && !defined(__3DS__)
 #ifdef PANDORA
@@ -843,6 +861,13 @@ static int key_miscMenu(int *c)
 				if (left||right)
 					mainMenu_spriteCollisions = !mainMenu_spriteCollisions;
 			   break;
+
+#ifdef __3DS__
+			case MENUMISC_IDLESKIP:
+				if (left||right)
+					mainMenu_idleSkip = !mainMenu_idleSkip;
+				break;
+#endif
 		
 			case MENUMISC_KICKSTART:
 				if (left)

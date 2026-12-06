@@ -65,6 +65,7 @@ int mainMenu_floppyspeed = 100;
 int mainMenu_CPU_model = DEFAULT_CPU_MODEL;
 int mainMenu_chipset = DEFAULT_CHIPSET_SELECT;
 int mainMenu_spriteCollisions = DEFAULT_SPRITECOLLISIONS;
+int mainMenu_idleSkip = DEFAULT_IDLESKIP;
 int mainMenu_sound = DEFAULT_SOUND;
 int mainMenu_soundStereo = 1; // Default is stereo
 int mainMenu_soundStereoSep = 3; // Default is 100% stereo separation
@@ -247,6 +248,7 @@ void SetDefaultMenuSettings(int general)
     mainMenu_chipset = DEFAULT_CHIPSET_SELECT;
     UpdateChipsetSettings();
     mainMenu_spriteCollisions = DEFAULT_SPRITECOLLISIONS;
+    mainMenu_idleSkip = DEFAULT_IDLESKIP;
     kickstart = DEFAULT_KICKSTART;
     mainMenu_sound = DEFAULT_SOUND;
     sound_rate = DEFAULT_SOUND_FREQ;
@@ -1512,6 +1514,9 @@ int saveconfig(int general)
             fputs(buffer,f);
         }
     }
+    // 68k wait-loop skip: after ZL / ZR, the very last line; older files have none and keep the default
+    snprintf((char*)buffer, 255, "idleskip=%d\n",mainMenu_idleSkip);
+    fputs(buffer,f);
 #endif
 #ifdef __SWITCH__
     snprintf((char*)buffer, 255, "swapAB=%d\n",mainMenu_swapAB);
@@ -2016,6 +2021,12 @@ void loadconfig(int general)
                 }
             }
             remap_custom_controls();   // the sets were mapped to the custom variables before ZL / ZR were read
+        }
+        // 68k wait-loop skip (the very last line; an older file has none and keeps the default)
+        {
+            int v = 0;
+            if (fscanf(f,"idleskip=%d\n",&v) == 1)
+                mainMenu_idleSkip = v ? 1 : 0;
         }
 #endif
 #ifdef __SWITCH__ 

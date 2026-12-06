@@ -33,6 +33,7 @@
 #include "custom.h"
 #include "drawing.h"
 #include "m68k/m68k_intrf.h"
+#include "m68k/idleskip.h"
 #include "keyboard.h"
 #include "keybuf.h"
 #include "gui.h"
@@ -215,6 +216,7 @@ void flush_block ()
 				unsigned long busy = (frames && el > spare) ? (el - spare) / frames : 0;
 				unsigned long dr = frames ? dbg_draw_us / frames : 0, fl = frames ? dbg_flip_us / frames : 0;
 				unsigned long rest = busy > dr + fl ? busy - dr - fl : 0;
+				log3ds_batch (1);   /* the report lines go to the SD card in one write (13 writes took 0.4 s and showed up as `vsync`) */
 				write_log("speed: %u.%u fps (target %u.%u) [%s, cpu %d MHz], spare %lu%%, busy/frame %lu us = emu %lu + draw %lu (max %lu) + flip %lu (max %lu), worst frame %lu ms, %u frames >35 ms, disk reads %u (%lu ms), free mem %s%u/%u KB (chip/other, largest chip chunk %u KB), linear free %u KB\n",
 					fps10 / 10, fps10 % 10, tgt10 / 10, tgt10 % 10,
 					(currprefs.chipset_mask & CSMASK_AGA) ? "AGA" : "OCS/ECS", 7 << mainMenu_CPU_speed,
@@ -227,6 +229,12 @@ void flush_block ()
 				}
 #endif
 				prof_log_report(frames);   /* zones: line, see prof3ds.h */
+				{	/* the 68k wait-loop skip (idleskip.cpp): how many chunks it looked at, how often it skipped and what that saved */
+					idleskip_stats_t *is = &idleskip_stats; unsigned long cyc_frame = frames ? is->cycles / frames : 0;
+					write_log("idleskip: %s, chunks %u, probes %u (ok %u), skips %u, iterations %u, skipped %lu 68k cycles/frame (of about %lu), reval fails %u\n", mainMenu_idleSkip && mainMenu_CPU_speed == 0 ? "on" : "off", is->chunks, is->probes, is->probes_ok, is->skips, is->iterations, cyc_frame, (unsigned long)(7093790UL / 50), is->reval_fail);
+					memset (is, 0, sizeof *is);
+				}
+				log3ds_batch (0);
 				t0 = last_synctime; spare = 0; frames = 0; worst = 0; slow = 0; disk_io_us = 0; disk_io_calls = 0;
 				dbg_flip_us = 0; dbg_flip_max = 0; dbg_draw_us = 0; dbg_draw_max = 0;
 			}

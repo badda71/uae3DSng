@@ -1,0 +1,420 @@
+/* Skipping of 68k wait loops
+ *
+ * Most games spend the biggest part of their 68k time in tiny loops that wait for something: the vertical blank interrupt to clear a
+ * flag, the blitter to finish, a fire button. Every iteration costs the host the same as any other 68k code, and nothing changes in
+ * the emulated machine, apart from the time that passes. This file finds such loops and does the iterations in one step.
+ *
+ * How a loop is found: m68k_run() calls idleskip_emulate() instead of m68k_emulate() for every chunk of 68k time (the time up to the next
+ * hardware event, a hundred to a few hundred 68k cycles). When the registers are the same at the start of three chunks in a row and the PC
+ * stays in a small area, the next instructions are run one by one ("probe"), with all memory accesses noted (famec_probe_begin()), until
+ * the CPU is again in exactly the same state as at the start: registers, PC and SR. That is one iteration. The loop is only accepted if
+ *   - no exception or interrupt was taken, and nothing but plain memory, CIA port registers (PRA/PRB, byte reads) and the registers
+ *     DMACONR, INTENAR and INTREQR (byte reads) was read, and nothing but plain memory was written,
+ *   - the iteration did not write into its own code and did not change any memory it had read (so the next iteration reads the same),
+ *   - the hardware events did not run in it (the only thing that moves the time inside a chunk are the waits of the CIA accesses),
+ *   - it is small: at most 24 instructions in less than 128 bytes of code, at most 8 different reads and 8 writes.
+ * Everything such an iteration does is then known: its length in 68k cycles, the waits of the CIA, the values it reads and what it writes.
+ * The 68k is deterministic: when it is again at the same place with the same registers, and everything the loop reads has the same value,
+ * the next iteration does exactly the same. So at the start of a chunk (or right after the probe) the reads are looked at again (memory,
+ * CIA, custom registers: they are read without any side effect), and when they still give the same values, k iterations are skipped:
+ *   - the writes of the loop are done (they do not change from iteration to iteration),
+ *   - cycles_counter is advanced by k times the length of the iteration, the CIA does the waits of k times its accesses (cia_idle_waits()),
+ *   - the rest of the chunk (more than 0 and at most one iteration) is run normally, so the chunk ends in the same place as it does without skipping.
+ * Nothing is skipped over a hardware event: the k are limited so that the time stays before the next event, as it does in the same
+ * chunk without skipping, and an interrupt that is pending (and would be taken) switches this off for the chunk.
+ *
+ * Not skipped: loops that read the position of the beam (VHPOSR, VPOSR), timers, the TOD or the ICR of the CIAs, the disk or the
+ * joystick/pot registers, loops with a counter in memory or in registers (dbf), loops that write the chips, call routines far away, and all
+ * loops while the CPU speed is not the original one (the budget of a chunk is not a multiple of the iteration then).
+ *
+ * The result is the same as without skipping, except for one thing: the value last read from the custom chip bus (last_custom_value) when
+ * the chunk ends in the part that was skipped. It only matters for reads of registers that cannot be read. */
+
+#include <string.h>
+#include "m68k/fame/fame.h"
+#include "idleskip.h"
+
+extern int mainMenu_idleSkip;
+extern int mainMenu_CPU_speed;
+extern unsigned long currcycle, nextevent;
+
+idleskip_stats_t idleskip_stats;
+
+#define IL_MAXB      24       /* instructions of one iteration */
+#define IL_MAXR      8        /* different reads of one iteration */
+#define IL_MAXCODE   128      /* bytes of code that are looked at */
+#define IL_ENTRIES   4        /* loops that are remembered */
+#define IL_MINBUDGET 40       /* chunks shorter than this are run as they are (cycles) */
+#define IL_SAME      2        /* chunks in a row that start in the same state before the loop is looked at */
+#define IL_MAXBACKOFF 512     /* chunks between two probes at most, when the probes find nothing */
+
+enum { RD_MEM = 0, RD_CIA = 1, RD_CUSTOM = 2 };
+
+struct il_read  { unsigned addr, val; unsigned char size, kind; };
+struct il_write { unsigned addr, val; unsigned char size; };
+
+struct il_entry
+{
+	int valid;
+	unsigned nb;                           /* instruction boundaries of the iteration */
+	unsigned bpc[IL_MAXB];                 /* ... PC, SR and registers (D0-D7, A0-A7) there */
+	unsigned short bsr[IL_MAXB];
+	unsigned bregs[IL_MAXB][16];
+	unsigned bhash[IL_MAXB];
+	unsigned p;                            /* cycles of an iteration */
+	unsigned ncia;                         /* accesses to the CIA in an iteration (every one waits for the next CIA clock) */
+	unsigned nr, nw;
+	struct il_read r[IL_MAXR];
+	struct il_write w[FAMEC_PROBE_MAXW];
+	unsigned code_addr, code_len;
+	unsigned short code[IL_MAXCODE / 2];
+	unsigned stamp;
+};
+
+static struct il_entry entries[IL_ENTRIES];
+static struct il_entry scratch;
+static unsigned stamp_counter;
+
+static struct
+{
+	unsigned hash, pc;
+	int same, backoff, fails;
+} st;
+
+
+static void get_regs (const M68K_CONTEXT *c, unsigned *d)
+{
+	int i;
+	for (i = 0; i < 8; i++)
+	{
+		d[i] = c->dreg[i].D;
+		d[8 + i] = c->areg[i].D;
+	}
+}
+
+static unsigned hash_regs (const unsigned *d)
+{
+	unsigned h = 2166136261u;
+	int i;
+	for (i = 0; i < 16; i++)
+		h = (h ^ d[i]) * 16777619u;
+	return h;
+}
+
+static int same_regs (const M68K_CONTEXT *c, const unsigned *d)
+{
+	int i;
+	for (i = 0; i < 8; i++)
+		if (c->dreg[i].D != d[i] || c->areg[i].D != d[8 + i])
+			return 0;
+	return 1;
+}
+
+/* Is there an interrupt that the CPU is going to take? (the highest pending level decides, like in interrupt_chk__ of the core) */
+static int irq_pending (const M68K_CONTEXT *c)
+{
+	unsigned mask = (c->sr >> 8) & 7;
+	int n;
+	for (n = 7; n >= 1; n--)
+		if (c->interrupts[0] & (1u << n))
+			return n == 7 || (unsigned) n > mask;
+	return 0;
+}
+
+
+/* Does the loop of this entry go on the way it did? Then skip as many iterations as fit in the time of the chunk that is left, and run the
+ * rest. Returns 0 when nothing was done (the caller runs the chunk). */
+static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles)
+{
+	unsigned i, k;
+	unsigned long dist;
+	int waits;
+
+	if (cycles < 2)
+		return 0;
+	if (memcmp (famec_code_ptr (e->code_addr), e->code, e->code_len) != 0)
+	{
+		e->valid = 0;
+		idleskip_stats.reval_fail++;
+		return 0;
+	}
+	for (i = 0; i < e->nr; i++)
+	{
+		unsigned v;
+		const struct il_read *rd = &e->r[i];
+		switch (rd->kind)
+		{
+		case RD_MEM:
+			if (!famec_peek (rd->addr, rd->size, &v) || v != rd->val)
+				goto changed;
+			break;
+		case RD_CIA:
+			if (cia_idle_peek (rd->addr) != (int) rd->val)
+				goto changed;
+			break;
+		default:
+			if (custom_idle_peek (rd->addr) != (int) rd->val)
+				goto changed;
+			break;
+		}
+	}
+
+	/* whole iterations, so that between 1 cycle and an iteration is left for the part that is run */
+	k = (cycles - 1) / e->p;
+	waits = e->ncia && cia_idle_div10 () != 0;
+	if (waits)
+	{
+		/* the waits of the CIA move the time too (the first two take up to 2 clocks), and nothing may run an event in them: that is
+		 * what happens at the end of the chunk */
+		unsigned long clk = cia_idle_clock (), per = e->ncia * clk, kmax;
+		dist = nextevent - currcycle;
+		if (dist <= per + 3 * clk)
+			return 0;
+		kmax = (dist - 3 * clk - 1) / per;
+		if (k > kmax)
+			k = (unsigned) kmax;
+	}
+	if (k == 0)
+		return 0;
+
+	for (i = 0; i < e->nw; i++)
+		famec_poke (e->w[i].addr, e->w[i].size, e->w[i].val);
+	c->cycles_counter += k * e->p;
+	if (waits)
+		cia_idle_waits ((unsigned long) k * e->ncia);
+
+	idleskip_stats.skips++;
+	idleskip_stats.iterations += k;
+	idleskip_stats.cycles += k * e->p;
+
+	m68k_emulate (cycles - k * e->p);
+	e->stamp = ++stamp_counter;
+	return 1;
+
+changed:
+	idleskip_stats.reval_fail++;
+	return 0;
+}
+
+
+/* Fills an entry from what the probe saw. 0: this is not a loop that can be skipped. n is the number of instruction boundaries that were
+ * recorded in e, p the cycles the iteration took, cur0, ne0 and div0 are currcycle, nextevent and the CIA state before it. */
+static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cur0, unsigned long ne0)
+{
+	const famec_probe_t *pr = &famec_probe;
+	unsigned i, j, lo, hi;
+	int cia_reads = 0, custom_reads = 0;
+
+	if (p == 0 || pr->nr > FAMEC_PROBE_MAXR || pr->nw > FAMEC_PROBE_MAXW)
+		return 0;
+
+	/* the time: the iteration did not run events (they would have changed nextevent, or run past it), only the waits of the CIA moved currcycle */
+	if (nextevent != ne0 || currcycle - cur0 >= ne0 - cur0)
+		return 0;
+
+	e->nr = 0;
+	for (i = 0; i < pr->nr; i++)
+	{
+		struct il_read rd;
+		rd.addr = pr->r[i].addr & 0xFFFFFF;
+		rd.size = (unsigned char) pr->r[i].size;
+		rd.val = pr->r[i].val;
+		if (!pr->r[i].handler)
+			rd.kind = RD_MEM;
+		else if (rd.size == 1 && rd.addr >= 0xBF0000 && rd.addr < 0xC00000)
+		{
+			if (cia_idle_peek (rd.addr) != (int) rd.val)
+				return 0;
+			rd.kind = RD_CIA;
+			cia_reads++;
+		}
+		else if (rd.size == 1 && rd.addr >= 0xDFF000 && rd.addr < 0xE00000)
+		{
+			if (custom_idle_peek (rd.addr) != (int) rd.val)
+				return 0;
+			rd.kind = RD_CUSTOM;
+			custom_reads++;
+		}
+		else
+			return 0;
+
+		for (j = 0; j < e->nr; j++)
+			if (e->r[j].addr == rd.addr && e->r[j].size == rd.size && e->r[j].kind == rd.kind)
+				break;
+		if (j < e->nr)
+		{
+			if (e->r[j].val != rd.val)
+				return 0;      /* the same place gave two values in one iteration */
+			continue;
+		}
+		if (e->nr >= IL_MAXR)
+			return 0;
+		e->r[e->nr++] = rd;
+	}
+
+	/* the next iteration has to read what this one did: the memory it read must still have the value (its own writes did not change it) */
+	for (j = 0; j < e->nr; j++)
+	{
+		unsigned v;
+		if (e->r[j].kind == RD_MEM && (!famec_peek (e->r[j].addr, e->r[j].size, &v) || v != e->r[j].val))
+			return 0;
+	}
+
+	/* the waits of the CIA are the only thing that moves the time inside a chunk; the custom registers are only read while the time stands
+	 * still (the copper catches up with the CPU when it reads them) */
+	if (custom_reads && cia_reads)
+		return 0;
+	if (!cia_reads && currcycle != cur0)
+		return 0;
+	e->ncia = cia_reads;
+
+	e->nw = pr->nw;
+	for (i = 0; i < pr->nw; i++)
+	{
+		e->w[i].addr = pr->w[i].addr & 0xFFFFFF;
+		e->w[i].size = (unsigned char) pr->w[i].size;
+		e->w[i].val = pr->w[i].val;
+	}
+
+	/* the code: from the lowest to behind the highest instruction (the longest one is 10 bytes); inside one 64K page, so that the bytes are there */
+	lo = hi = e->bpc[0];
+	for (i = 1; i < n; i++)
+	{
+		if (e->bpc[i] < lo)
+			lo = e->bpc[i];
+		if (e->bpc[i] > hi)
+			hi = e->bpc[i];
+	}
+	if ((hi & 0xFFFF) > 0xFFFF - 10)
+		return 0;
+	hi += 10;
+	if (hi - lo > IL_MAXCODE)
+		return 0;
+	for (i = 0; i < e->nw; i++)
+		if (e->w[i].addr < hi && e->w[i].addr + e->w[i].size > lo)
+			return 0;          /* writes into its own code */
+	e->code_addr = lo;
+	e->code_len = (hi - lo + 1) & ~1u;
+	memcpy (e->code, famec_code_ptr (lo), e->code_len);
+
+	e->nb = n;
+	e->p = p;
+	return 1;
+}
+
+
+/* Runs the next instructions one by one, up to the point where the CPU is in the same state again. */
+static void probe (M68K_CONTEXT *c, unsigned cycles)
+{
+	struct il_entry *e = &scratch;
+	unsigned cc0 = c->cycles_counter, n = 0, used;
+	unsigned long cur0 = currcycle, ne0 = nextevent;
+	int ok = 0;
+	unsigned s_pc = c->pc, s_regs[16];
+	unsigned short s_sr = c->sr;
+	unsigned sp0 = famec_special_count;
+
+	idleskip_stats.probes++;
+	get_regs (c, s_regs);
+
+	famec_probe_begin ();
+	while (n < IL_MAXB && c->cycles_counter - cc0 < cycles)
+	{
+		e->bpc[n] = c->pc;
+		e->bsr[n] = c->sr;
+		get_regs (c, e->bregs[n]);
+		e->bhash[n] = hash_regs (e->bregs[n]);
+		n++;
+		m68k_emulate (1);
+		if (famec_probe.bad || famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c))
+			break;
+		if (c->pc == s_pc && c->sr == s_sr && same_regs (c, s_regs))
+		{
+			ok = 1;
+			break;
+		}
+	}
+	famec_probe_end ();
+
+	used = c->cycles_counter - cc0;
+	if (ok && analyze (e, n, used, cur0, ne0))
+	{
+		/* keep it in the place of the oldest one */
+		struct il_entry *old = &entries[0];
+		unsigned i;
+		for (i = 0; i < IL_ENTRIES; i++)
+			if (!entries[i].valid || (old->valid && (int) (entries[i].stamp - old->stamp) < 0))
+				old = &entries[i];
+		memcpy (old, e, sizeof (*old));
+		old->valid = 1;
+		old->stamp = ++stamp_counter;
+		idleskip_stats.probes_ok++;
+		st.fails = 0;
+		st.backoff = 0;
+		if (used < cycles && try_skip (old, c, cycles - used))
+			return;
+	}
+	else
+	{
+		if (st.fails < 6)
+			st.fails++;
+		st.backoff = 8 << st.fails;
+		if (st.backoff > IL_MAXBACKOFF)
+			st.backoff = IL_MAXBACKOFF;
+	}
+	if (used < cycles)
+		m68k_emulate (cycles - used);
+}
+
+
+void idleskip_reset (void)
+{
+	memset (entries, 0, sizeof (entries));
+	memset (&st, 0, sizeof (st));
+}
+
+
+void idleskip_emulate (unsigned cycles)
+{
+	M68K_CONTEXT *c = m68k_get_context ();
+	unsigned regs[16], h, i, b;
+
+	if (!mainMenu_idleSkip || mainMenu_CPU_speed != 0 || cycles < IL_MINBUDGET || irq_pending (c))
+	{
+		st.same = 0;
+		m68k_emulate (cycles);
+		return;
+	}
+	idleskip_stats.chunks++;
+	get_regs (c, regs);
+	h = hash_regs (regs);
+
+	/* a loop that is known? */
+	for (i = 0; i < IL_ENTRIES; i++)
+	{
+		struct il_entry *e = &entries[i];
+		if (!e->valid)
+			continue;
+		for (b = 0; b < e->nb; b++)
+			if (e->bpc[b] == c->pc && e->bhash[b] == h && e->bsr[b] == c->sr && same_regs (c, e->bregs[b]))
+				break;
+		if (b < e->nb && try_skip (e, c, cycles))
+			return;
+	}
+
+	/* a new one? the registers stay the same from chunk to chunk and the PC stays in a small area */
+	if (h == st.hash && c->pc - st.pc + 128 < 256)
+		st.same++;
+	else
+		st.same = 0;
+	st.hash = h;
+	st.pc = c->pc;
+	if (st.backoff > 0)
+		st.backoff--;
+	else if (st.same >= IL_SAME)
+	{
+		probe (c, cycles);
+		return;
+	}
+	m68k_emulate (cycles);
+}

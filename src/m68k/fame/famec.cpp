@@ -727,6 +727,194 @@ static __attribute__ ((noinline)) void Write_Long(u32 addr, u32 data)
 #endif
 
 
+/* ---- Probe of the memory accesses of a short loop (idleskip.cpp) ----
+ * famec_probe_begin() redirects, until famec_probe_end(), the accesses of the next instructions: reads and writes of pages
+ * with plain memory and reads of pages with a handler are noted in famec_probe (address, size, value) and carried out as usual;
+ * a write to a page with a handler cannot be repeated by the caller, it only sets famec_probe.bad (and is carried out). The
+ * accesses are slower while it is on, so it is only used for the short time a loop is looked at. */
+famec_probe_t famec_probe;
+unsigned famec_special_count;   /* exceptions and interrupts taken, trap handlers called (execute_exception) */
+
+#ifndef USE_ARMNEON
+static void *pr_hRB[M68K_DATABANK], *pr_hRW[M68K_DATABANK], *pr_hWB[M68K_DATABANK], *pr_hWW[M68K_DATABANK];
+static hostptr pr_fRB[M68K_DATABANK], pr_fRW[M68K_DATABANK], pr_fWB[M68K_DATABANK], pr_fWW[M68K_DATABANK];
+
+static void probe_note_read(u32 addr, int size, u32 val, int handler)
+{
+   unsigned n = famec_probe.nr++;
+   if (n < FAMEC_PROBE_MAXR)
+   {
+      famec_probe.r[n].addr = addr;
+      famec_probe.r[n].val = val;
+      famec_probe.r[n].size = size;
+      famec_probe.r[n].handler = handler;
+   }
+}
+
+static void probe_note_write(u32 addr, int size, u32 val)
+{
+   unsigned n = famec_probe.nw++;
+   if (n < FAMEC_PROBE_MAXW)
+   {
+      famec_probe.w[n].addr = addr;
+      famec_probe.w[n].val = val;
+      famec_probe.w[n].size = size;
+   }
+}
+
+/* pages with a handler: the handler is called as before */
+static u8 probe_rb_h(s32 addr)
+{
+   u8 v = ((u8 (*)(s32))pr_hRB[((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT])(addr);
+   probe_note_read(addr, 1, v, 1);
+   return v;
+}
+
+static u16 probe_rw_h(s32 addr)
+{
+   u16 v = ((u16 (*)(s32))pr_hRW[((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT])(addr);
+   probe_note_read(addr, 2, v, 1);
+   return v;
+}
+
+static void probe_wb_h(s32 addr, s32 data)
+{
+   famec_probe.bad = 1;
+   ((void (*)(s32, s32))pr_hWB[((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT])(addr, data);
+}
+
+static void probe_ww_h(s32 addr, s32 data)
+{
+   famec_probe.bad = 1;
+   ((void (*)(s32, s32))pr_hWW[((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT])(addr, data);
+}
+
+/* pages with plain memory: the same as the direct paths of the Read_xxx_o / Write_xxx_o above */
+static u8 probe_rb_d(s32 addr)
+{
+   u32 i = ((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT;
+   u8 v = *((u8 *)(((hostptr)mem_data[i]) + (addr ^ 1)));
+   probe_note_read(addr, 1, v, 0);
+   return v;
+}
+
+static u16 probe_rw_d(s32 addr)
+{
+   u32 i = ((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT;
+   u32 val;
+   if (unlikely(addr & 1))
+   {
+      u32 b = *((u32 *)(((hostptr)mem_data[i]) + (addr ^ 1)));
+      val = (b << 8) | (b >> 24);
+   }
+   else
+      val = *((u16 *)(((hostptr)mem_data[i]) + addr));
+   probe_note_read(addr, 2, (u16)val, 0);
+   return (u16)val;
+}
+
+static void probe_wb_d(s32 addr, s32 data)
+{
+   u32 i = ((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT;
+   probe_note_write(addr, 1, (u8)data);
+   *((u8 *)(((hostptr)mem_data[i]) + (addr ^ 1))) = data;
+}
+
+static void probe_ww_d(s32 addr, s32 data)
+{
+   u32 i = ((u32)addr & M68K_ADR_MASK) >> M68K_DATASFT;
+   probe_note_write(addr, 2, (u16)data);
+   if (unlikely(addr & 1))
+   {
+      u8 *pdata = (u8 *)((hostptr)mem_data[i] + addr);
+      *(pdata - 1) = data >> 8;
+      *(pdata + 2) = data;
+   }
+   else
+      *((u16 *)(((hostptr)mem_data[i]) + addr)) = data;
+}
+
+void famec_probe_begin(void)
+{
+   u32 i;
+   memset(&famec_probe, 0, sizeof(famec_probe));
+   memcpy(pr_hRB, mem_handlerRB, sizeof(pr_hRB));
+   memcpy(pr_hRW, mem_handlerRW, sizeof(pr_hRW));
+   memcpy(pr_hWB, mem_handlerWB, sizeof(pr_hWB));
+   memcpy(pr_hWW, mem_handlerWW, sizeof(pr_hWW));
+   memcpy(pr_fRB, mem_fastRB, sizeof(pr_fRB));
+   memcpy(pr_fRW, mem_fastRW, sizeof(pr_fRW));
+   memcpy(pr_fWB, mem_fastWB, sizeof(pr_fWB));
+   memcpy(pr_fWW, mem_fastWW, sizeof(pr_fWW));
+   for (i = 0; i < M68K_DATABANK; i++)
+   {
+      mem_handlerRB[i] = pr_hRB[i] ? (void *)probe_rb_h : (void *)probe_rb_d;
+      mem_handlerRW[i] = pr_hRW[i] ? (void *)probe_rw_h : (void *)probe_rw_d;
+      mem_handlerWB[i] = pr_hWB[i] ? (void *)probe_wb_h : (void *)probe_wb_d;
+      mem_handlerWW[i] = pr_hWW[i] ? (void *)probe_ww_h : (void *)probe_ww_d;
+      mem_fastRB[i] = mem_fastRW[i] = mem_fastWB[i] = mem_fastWW[i] = 0;
+   }
+}
+
+void famec_probe_end(void)
+{
+   memcpy(mem_handlerRB, pr_hRB, sizeof(pr_hRB));
+   memcpy(mem_handlerRW, pr_hRW, sizeof(pr_hRW));
+   memcpy(mem_handlerWB, pr_hWB, sizeof(pr_hWB));
+   memcpy(mem_handlerWW, pr_hWW, sizeof(pr_hWW));
+   memcpy(mem_fastRB, pr_fRB, sizeof(pr_fRB));
+   memcpy(mem_fastRW, pr_fRW, sizeof(pr_fRW));
+   memcpy(mem_fastWB, pr_fWB, sizeof(pr_fWB));
+   memcpy(mem_fastWW, pr_fWW, sizeof(pr_fWW));
+}
+
+/* Where the code at addr is in host memory (the 16 bit words of the instructions) */
+const unsigned short *famec_code_ptr(unsigned addr)
+{
+   return (const unsigned short *)((addr & M68K_ADR_MASK) + m68kcontext.fetch[(addr >> M68K_FETCHSFT) & M68K_FETCHMASK]);
+}
+
+/* Plain memory (no handler for this kind of access) only: 0 for a page with a handler. size is 1 or 2 */
+int famec_peek(unsigned addr, int size, unsigned *val)
+{
+   u32 i = (addr & M68K_ADR_MASK) >> M68K_DATASFT;
+   if (size == 1)
+   {
+      if (mem_handlerRB[i]) return 0;
+      *val = Read_Byte_o(addr);
+   }
+   else
+   {
+      if (mem_handlerRW[i]) return 0;
+      *val = Read_Word_o(addr);
+   }
+   return 1;
+}
+
+int famec_poke(unsigned addr, int size, unsigned val)
+{
+   u32 i = (addr & M68K_ADR_MASK) >> M68K_DATASFT;
+   if (size == 1)
+   {
+      if (mem_handlerWB[i]) return 0;
+      Write_Byte_o(addr, (u8)val);
+   }
+   else
+   {
+      if (mem_handlerWW[i]) return 0;
+      Write_Word_o(addr, (u16)val);
+   }
+   return 1;
+}
+#else
+void famec_probe_begin(void) { memset(&famec_probe, 0, sizeof(famec_probe)); famec_probe.bad = 1; }
+void famec_probe_end(void) { }
+int famec_peek(unsigned, int, unsigned *) { return 0; }
+int famec_poke(unsigned, int, unsigned) { return 0; }
+const unsigned short *famec_code_ptr(unsigned addr) { return (const unsigned short *)((addr & M68K_ADR_MASK) + m68kcontext.fetch[(addr >> M68K_FETCHSFT) & M68K_FETCHMASK]); }
+#endif
+
+
 /***********************/
 /* core main functions */
 /***********************/
@@ -1057,6 +1245,7 @@ void process_exception(unsigned int vect)
 
 static FAMEC_EXTRA_INLINE void execute_exception(s32 vect)
 {
+	famec_special_count++;
 #ifdef DIAG3DS
 	if (vect == 2 || vect == 3 || (vect >= 5 && vect <= 7))
 		crashdiag_exception ((unsigned) vect, (unsigned) ((hostptr) PC - BasePC), (unsigned) (GET_SR));

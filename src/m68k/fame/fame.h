@@ -221,6 +221,24 @@ int  m68k_set_register(m68k_register reg, unsigned value);
 /* Timing functions */
 void     m68k_release_timeslice(void);
 
+/* Probe of the memory accesses of a short loop (see famec.cpp, used by idleskip.cpp) */
+#define FAMEC_PROBE_MAXR 16
+#define FAMEC_PROBE_MAXW 8
+typedef struct
+{
+	unsigned nr, nw;      /* accesses noted (more than the arrays hold are only counted) */
+	unsigned bad;         /* a write to a page with a handler happened */
+	struct { unsigned addr, val; unsigned char size, handler; } r[FAMEC_PROBE_MAXR];
+	struct { unsigned addr, val; unsigned char size; } w[FAMEC_PROBE_MAXW];
+} famec_probe_t;
+extern famec_probe_t famec_probe;
+extern unsigned famec_special_count;
+void famec_probe_begin(void);
+void famec_probe_end(void);
+int  famec_peek(unsigned addr, int size, unsigned *val);
+int  famec_poke(unsigned addr, int size, unsigned val);
+const unsigned short *famec_code_ptr(unsigned addr);
+
 
 #ifdef __cplusplus
 }

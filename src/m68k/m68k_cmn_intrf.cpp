@@ -24,6 +24,7 @@
 
 #include "m68k/debug_m68k.h"
 #include "prof3ds.h"
+#include "m68k/idleskip.h"
 
 int prefs_cpu_model;
 
@@ -72,6 +73,7 @@ static void uae4all_reset(void)
     if(new_table)
       m68k_init(1); // CPU model changed -> rebuild jump table
     m68k_reset();
+    idleskip_reset();
     for(i=1;i<8;i++)
     	M68KCONTEXT.interrupts[i]=0x18+i;
     M68KCONTEXT.interrupts[0]=0;
@@ -100,11 +102,11 @@ static void m68k_run (void)
 		{	/* the PC the chunk stopped at, its 68k cycles and its custom/CIA register reads go to the 68k profile (pcprof3ds.cpp) */
 			PROF_ZONE(PZ_CPU);
 			unsigned polls0 = prof_polls;
-			m68k_emulate(cycles);
+			idleskip_emulate(cycles);
 			pcprof_chunk(m68k_get_pc(), M68KCONTEXT.cycles_counter - cycles_actual, prof_polls - polls0);
 		}
 #else
-		{ PROF_ZONE(PZ_CPU); m68k_emulate(cycles); }
+		{ PROF_ZONE(PZ_CPU); idleskip_emulate(cycles); }
 #endif
       
 		cycles = (M68KCONTEXT.cycles_counter - cycles_actual) << 8;

@@ -28,6 +28,7 @@
 #include "keybuf.h"
 #include "gui.h"
 #include "savestate.h"
+#include "m68k/idleskip.h"
 
 
 #define DIV10 (5*CYCLE_UNIT) /* Yes, a bad identifier. */
@@ -891,6 +892,55 @@ uae_u32 REGPARAM2 cia_lget (uaecptr addr)
     v = cia_wget (addr) << 16;
     v |= cia_wget (addr + 2);
     return v;
+}
+
+/* For the skipping of 68k wait loops (m68k/idleskip.cpp) */
+
+/* the part of a CIA clock that has passed (0: a CIA access does not wait) */
+int cia_idle_div10 (void)
+{
+    return div10;
+}
+
+/* What a byte read of a CIA port register (PRA, PRB) returns, without the wait and without anything else a read does; -1 for the other registers */
+int cia_idle_peek (unsigned addr)
+{
+    int r = (addr & 0xf00) >> 8;
+    if (r > 1)
+	return -1;
+    switch ((addr >> 12) & 3)
+    {
+	case 0:
+	    return (addr & 1) ? ReadCIAA (r) : ReadCIAB (r);
+	case 1:
+	    return (addr & 1) ? 0xff : ReadCIAB (r);
+	case 2:
+	    return (addr & 1) ? ReadCIAA (r) : 0xff;
+    }
+    return 0xff;
+}
+
+/* the time between two CIA clocks */
+unsigned long cia_idle_clock (void)
+{
+    return DIV10;
+}
+
+/* The waits of n accesses to the CIA in a row, done at once. The first one takes the time to the next CIA clock (it was not counted since the
+ * last access), the second one leaves div10 at CYCLE_UNIT, and then every one is DIV10 long and passes one CIA clock (div10 is 0: nothing waits).
+ * The same as n calls of cia_wait (), if no event is due in the time they take. */
+void cia_idle_waits (unsigned long n)
+{
+    if (n == 0)
+	return;
+    cia_wait ();
+    if (--n == 0)
+	return;
+    cia_wait ();
+    if (--n == 0 || !div10)
+	return;
+    do_cycles (n * DIV10);
+    CIA_handler ();
 }
 
 void REGPARAM2 cia_bput (uaecptr addr, uae_u32 value)

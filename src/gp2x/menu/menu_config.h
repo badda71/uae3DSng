@@ -21,6 +21,7 @@ extern int mainMenu_floppyspeed;
 extern int mainMenu_CPU_model;
 extern int mainMenu_chipset;
 extern int mainMenu_spriteCollisions;
+extern int mainMenu_idleSkip;   /* 1: the 68k wait-loop skip (m68k_cmn_intrf.cpp) is on */
 extern int mainMenu_sound;
 extern int mainMenu_soundStereo;
 extern int mainMenu_soundStereoSep;
