@@ -117,9 +117,14 @@ ifneq ($(strip $(CORE_OPT)),)
 famec.opp: CXXFLAGS += $(CORE_OPT)
 endif
 
-# DRAWTHREAD=1: the picture is drawn on a second core of a New 3DS while the frame is emulated (-DDRAWTHREAD3DS, src/3ds/drawthread.h).
-# Without it, and on an Old 3DS, nothing changes.
-ifneq ($(strip $(DRAWTHREAD)),)
+# DRAWTHREAD: the picture is drawn on a second core of a New 3DS while the frame is emulated (-DDRAWTHREAD3DS, src/3ds/drawthread.h).
+# On by default in release builds (measured on a New 3DS: Alien Breed 2 and Aladdin 42-45 -> 50 fps); `make release DRAWTHREAD=0` (or
+# `DRAWTHREAD=` empty) builds the old single-threaded drawing. On an Old 3DS the thread never starts, nothing changes there. The dev build
+# (`make`, -O0) stays single-threaded unless you pass DRAWTHREAD=1. `make clean` when you switch.
+ifeq ($(MAKECMDGOALS),release)
+DRAWTHREAD ?= 1
+endif
+ifneq ($(filter-out 0,$(strip $(DRAWTHREAD))),)
 	UAE_DEFS += -DDRAWTHREAD3DS
 	CORE_FLAVOR := $(CORE_FLAVOR)+drawthread
 endif
