@@ -55,8 +55,15 @@ extern unsigned long long prof_last;
 extern unsigned long long prof_acc[PZ_MAX];
 extern unsigned prof_cnt[PZ_MAX];
 
+/* stack range of a thread whose zones are not recorded (the draw thread, drawthread.cpp: the zone state below is not thread safe;
+ * its time shows as `dthread` in the speed line instead). Empty (lo == hi) unless that thread runs. */
+extern volatile unsigned long prof_skip_lo, prof_skip_hi;
+
 static inline int prof_enter(int z)
 {
+	unsigned long sp = (unsigned long)__builtin_frame_address(0);
+	if (sp - prof_skip_lo < prof_skip_hi - prof_skip_lo)
+		return -1;
 	unsigned long long t = svcGetSystemTick();
 	if (!prof_last) prof_last = t;
 	prof_acc[prof_cur] += t - prof_last;
@@ -69,6 +76,8 @@ static inline int prof_enter(int z)
 
 static inline void prof_leave(int prev)
 {
+	if (prev < 0)
+		return;
 	unsigned long long t = svcGetSystemTick();
 	prof_acc[prof_cur] += t - prof_last;
 	prof_last = t;

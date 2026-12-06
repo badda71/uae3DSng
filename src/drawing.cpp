@@ -36,6 +36,7 @@
 #include "uae.h"
 #include "options.h"
 #include "prof3ds.h"
+#include "drawthread.h"
 #include "thread.h"
 #include "memory-uae.h"
 #include "custom.h"
@@ -1987,6 +1988,14 @@ static __inline__ void pfield_expand_dp_bplcon (void)
     bpldualpfpri = (dp_for_drawing->bplcon2 & 0x40) == 0x40;
 }
 
+/* The state of the frame that is being drawn (set by draw_frame_setup() when the frame starts, so that the lines can be drawn while the
+ * rest of the frame is still being emulated, see drawthread.h): the horizontal shift, the next line to draw, and who draws. */
+static int drawing_moveX;
+static int draw_i;
+#ifdef DRAWTHREAD3DS
+static int dt_state;		/* 0: the emulation thread draws the frame at its end, 1: the draw thread draws it, 2: it has drawn all of it */
+#endif
+
 static __inline__ void pfield_draw_line_1 (int lineno) {
    { PROF_ZONE(PZ_PLANAR); pfield_doline (lineno); }
 
@@ -2017,9 +2026,9 @@ static __inline__ void pfield_draw_line (int lineno, int gfx_ypos)
 {
    xlinebuffer = row_map[gfx_ypos];
 	 if(mainMenu_displayHires)
-	 		xlinebuffer -= (var_LINETOSCR_X_ADJUST_BYTES + moveX) << 1;
+	 		xlinebuffer -= (var_LINETOSCR_X_ADJUST_BYTES + drawing_moveX) << 1;
 	 else
-   		xlinebuffer -= var_LINETOSCR_X_ADJUST_BYTES + moveX;
+   		xlinebuffer -= var_LINETOSCR_X_ADJUST_BYTES + drawing_moveX;
 
    dp_for_drawing = line_decisions + lineno;
    dip_for_drawing = curr_drawinfo + lineno;
@@ -2065,6 +2074,66 @@ static __inline__ void pfield_draw_line (int lineno, int gfx_ypos)
 	}
 }
 
+/* Draws the lines of the frame below `limit` (lines the emulation has finished) that are not drawn yet. Called once with the final
+ * limit at the end of the frame, or - on the draw thread - again and again with the growing limit while the frame is emulated. */
+static void draw_lines_upto (int limit)
+{
+	int i = draw_i;
+
+	for (; i < max_ypos_thisframe; i++) {
+		int where, i1;
+		int active_line = i + thisframe_y_adjust_real;
+
+		if (active_line >= limit)
+			break;
+
+		i1 = i + min_ypos_for_screen;
+		where = amiga2aspect_line_map[i1];
+		if (where >= mainMenu_displayedLines) {
+			i = max_ypos_thisframe;		/* nothing below this line is on the screen */
+			break;
+		}
+		if (where == -1)
+			continue;
+
+		pfield_draw_line (active_line, where);
+	}
+	draw_i = i;
+}
+
+/* Everything the drawing of this frame needs that can change while the frame is emulated is taken here, at the start of the frame
+ * (and again by the synchronous path right before it draws, which is what it always did). */
+static void draw_frame_setup (void)
+{
+	if (prSDLScreen && gfx_mem != (char *)prSDLScreen->pixels)
+		init_row_map ();
+
+	if (mainMenu_displayHires)
+	{
+		pfield_do_linetoscr = (line_draw_func *)pfield_do_linetoscr_0_640;
+		pfield_do_fill_line = (line_draw_func *)pfield_do_fill_line_0_640;
+	}
+	else
+	{
+		pfield_do_linetoscr = (line_draw_func *)pfield_do_linetoscr_0;
+		pfield_do_fill_line = (line_draw_func *)pfield_do_fill_line_0;
+	}
+	drawing_moveX = moveX;
+	draw_i = 0;
+}
+
+/* Waits until the draw thread has drawn every line of this frame that the emulation has finished (no-op without the draw thread).
+ * To be called at the end of a frame, before anything that touches the screen or the drawing setup (menu, mode change, reset). */
+void drawing_sync_threads (void)
+{
+#ifdef DRAWTHREAD3DS
+	if (dt_state == 1) {
+		drawthread_finish (linestate_first_undecided);
+		dt_state = 2;
+	}
+#endif
+}
+
 static _INLINE_ void init_drawing_frame (void)
 {
     init_hardware_for_drawing_frame ();
@@ -2085,6 +2154,15 @@ static _INLINE_ void init_drawing_frame (void)
     	ham_lastcolor_pix0 = colors_for_drawing.color_regs_aga[0];
     else
     	ham_lastcolor_pix0 = colors_for_drawing.color_uae_regs_ecs[0];
+
+    draw_frame_setup ();
+#ifdef DRAWTHREAD3DS
+    dt_state = 0;
+    if (framecnt == 0 && drawthread_running ()) {
+    	dt_state = 1;
+    	drawthread_frame_start ();
+    }
+#endif
 }
 
 /*
@@ -2276,34 +2354,19 @@ static _INLINE_ void finish_drawing_frame (void)
 
 	{	/* zone: bitplanes -> screen (prof3ds.h) */
 	PROF_ZONE(PZ_DRAW);
-	lockscr();
-
-	if(mainMenu_displayHires)
+#ifdef DRAWTHREAD3DS
+	if (dt_state != 0) {
+		/* the draw thread has been drawing the lines while they were emulated: wait for the last ones */
+		if (dt_state == 1)
+			drawthread_finish (linestate_first_undecided);
+		dt_state = 0;
+		lockscr();
+	} else
+#endif
 	{
-		pfield_do_linetoscr=(line_draw_func *)pfield_do_linetoscr_0_640;
-		pfield_do_fill_line=(line_draw_func *)pfield_do_fill_line_0_640;
-	}
-	else
-	{
-		pfield_do_linetoscr=(line_draw_func *)pfield_do_linetoscr_0;
-		pfield_do_fill_line=(line_draw_func *)pfield_do_fill_line_0;
-	}
-
-	for (i = 0; i < max_ypos_thisframe; i++) {
-		int where,i1;
-		int active_line = i + thisframe_y_adjust_real;
-
-    if(active_line >= linestate_first_undecided)
-			break;
-
-		i1 = i + min_ypos_for_screen;
-		where = amiga2aspect_line_map[i1];
-		if (where >= mainMenu_displayedLines)
-			break;
-		if (where == -1)
-			continue;
-
-		pfield_draw_line (active_line, where);
+		lockscr();
+		draw_frame_setup ();
+		draw_lines_upto (linestate_first_undecided);
 	}
 	}
 #ifdef DIAG3DS
@@ -2399,10 +2462,16 @@ void hsync_record_line_state (int lineno)
   	return;
 
   linestate_first_undecided = lineno + 1;
+#ifdef DRAWTHREAD3DS
+  if (dt_state == 1 && ((lineno + 1) & 15) == 0)
+  	drawthread_publish (lineno + 1);   /* the data of the lines below this one will not change any more */
+#endif
 }
 
 void reset_drawing (void)
 {
+    drawing_sync_threads ();
+
     max_diwstop = 0;
 
     linestate_first_undecided = 0;
@@ -2426,6 +2495,9 @@ void drawing_init ()
     native2amiga_line_map = 0;
     amiga2aspect_line_map = 0;
     gen_pfield_tables();
+#ifdef DRAWTHREAD3DS
+    drawthread_start (draw_lines_upto);
+#endif
 }
 
 

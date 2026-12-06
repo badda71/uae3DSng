@@ -13,6 +13,7 @@ unsigned long long prof_last = 0;
 unsigned long long prof_acc[PZ_MAX];
 unsigned prof_cnt[PZ_MAX];
 unsigned prof_ctr[PC_MAX];
+volatile unsigned long prof_skip_lo = 0, prof_skip_hi = 0;
 
 #define TICKS_PER_SEC	268111856ULL
 

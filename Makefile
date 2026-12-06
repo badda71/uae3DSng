@@ -117,6 +117,13 @@ ifneq ($(strip $(CORE_OPT)),)
 famec.opp: CXXFLAGS += $(CORE_OPT)
 endif
 
+# DRAWTHREAD=1: the picture is drawn on a second core of a New 3DS while the frame is emulated (-DDRAWTHREAD3DS, src/3ds/drawthread.h).
+# Without it, and on an Old 3DS, nothing changes.
+ifneq ($(strip $(DRAWTHREAD)),)
+	UAE_DEFS += -DDRAWTHREAD3DS
+	CORE_FLAVOR := $(CORE_FLAVOR)+drawthread
+endif
+
 # Diagnostics (log file on the SD card, crash dumps, speed lines, AllocMem trace, ... see DEBUG_CHANGES.md) are compiled in
 # when DIAG3DS is defined: always in the dev build (`make`), and in `make release DIAG=1` (optimized, for bug reports).
 # A plain `make release` is the clean release build: none of that code is built. Run `make clean` when you switch.

@@ -3909,6 +3909,10 @@ static void vsync_handler (void)
 	PROF_ZONE(PZ_VSYNC);
 	int i;
 
+	/* all lines of the frame are recorded: let the draw thread (if any) finish them before the events below can open the menu,
+	 * change the screen mode, ... (the wait itself is counted as `draw`) */
+	drawing_sync_threads ();
+
   fpscounter();
 
 	for (i = 0; i < MAX_SPRITES; i++)

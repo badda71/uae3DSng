@@ -219,6 +219,13 @@ void flush_block ()
 					(currprefs.chipset_mask & CSMASK_AGA) ? "AGA" : "OCS/ECS", 7 << mainMenu_CPU_speed,
 					spare * 100 / el, busy, rest, dr, dbg_draw_max, fl, dbg_flip_max, worst / 1000, slow,
 					disk_io_calls, disk_io_us / 1000, fok ? "" : "?", fc, fo, fok ? crashdiag_largest_chip_kb () : 0, log3ds_linear_free_kb());
+#ifdef DRAWTHREAD3DS
+				{	/* the drawing of the frame runs on another core: how busy it was and how long the emulation had to wait for it (`draw` above) */
+					extern unsigned long drawthread_busy_us, drawthread_wait_us; extern int drawthread_core (void), drawthread_running (void);
+					if (frames) write_log("drawthread: %s, core %d, busy %lu us/frame, the emulation waited %lu us/frame at the end of the frame\n", drawthread_running () ? "on" : "OFF", drawthread_core (), drawthread_busy_us / frames, drawthread_wait_us / frames);
+					drawthread_busy_us = 0; drawthread_wait_us = 0;
+				}
+#endif
 				prof_log_report(frames);   /* zones: line, see prof3ds.h */
 				t0 = last_synctime; spare = 0; frames = 0; worst = 0; slow = 0; disk_io_us = 0; disk_io_calls = 0;
 				dbg_flip_us = 0; dbg_flip_max = 0; dbg_draw_us = 0; dbg_draw_max = 0;
