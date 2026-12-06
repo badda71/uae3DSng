@@ -27,6 +27,7 @@
 #include "uae.h"
 #include "options.h"
 #include "prof3ds.h"
+#include "drawthread.h"
 #include "memory-uae.h"
 #include "xwin.h"
 #include "custom.h"
@@ -221,7 +222,6 @@ void flush_block ()
 					disk_io_calls, disk_io_us / 1000, fok ? "" : "?", fc, fo, fok ? crashdiag_largest_chip_kb () : 0, log3ds_linear_free_kb());
 #ifdef DRAWTHREAD3DS
 				{	/* the drawing of the frame runs on another core: how busy it was and how long the emulation had to wait for it (`draw` above) */
-					extern unsigned long drawthread_busy_us, drawthread_wait_us; extern int drawthread_core (void), drawthread_running (void);
 					if (frames) write_log("drawthread: %s, core %d, busy %lu us/frame, the emulation waited %lu us/frame at the end of the frame\n", drawthread_running () ? "on" : "OFF", drawthread_core (), drawthread_busy_us / frames, drawthread_wait_us / frames);
 					drawthread_busy_us = 0; drawthread_wait_us = 0;
 				}
