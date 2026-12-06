@@ -97,13 +97,28 @@ UAE_DEFS	:= -DGP2X -DPANDORA -DUSE_SDL -DUSE_AUTOCONFIG -DUSE_ZFILE -DUSE_FAME_C
 
 ARCH		:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
+# 68k core experiments (default: both off, nothing changes; `make clean` when you switch):
+#  FASTMEM=1       byte/word memory accesses of the FAME core are done inline (-DFAME_INLINE_MEM, see famec.cpp): fewer calls,
+#                  bigger code
+#  CORE_OPT=-O2    optimization level of famec.cpp only (the rest keeps OPT); -Os is the other candidate
+# Both are named in the log banner of a DIAG=1 build.
+CORE_FLAVOR :=
+ifneq ($(strip $(FASTMEM)),)
+	UAE_DEFS += -DFAME_INLINE_MEM
+	CORE_FLAVOR := $(CORE_FLAVOR)+fastmem
+endif
+ifneq ($(strip $(CORE_OPT)),)
+	CORE_FLAVOR := $(CORE_FLAVOR)+core$(strip $(CORE_OPT))
+famec.opp: CXXFLAGS += $(CORE_OPT)
+endif
+
 # Diagnostics (log file on the SD card, crash dumps, speed lines, AllocMem trace, ... see DEBUG_CHANGES.md) are compiled in
 # when DIAG3DS is defined: always in the dev build (`make`), and in `make release DIAG=1` (optimized, for bug reports).
 # A plain `make release` is the clean release build: none of that code is built. Run `make clean` when you switch.
 # OPT: optimization level of the release build (`make release OPT=-O2` to compare -O2 with -O3 on the device)
 OPT ?= -O3
 ifeq ($(MAKECMDGOALS),release)
-	MORECFLAGS := $(OPT) -DOPT_LEVEL3DS=\"$(OPT)\"
+	MORECFLAGS := $(OPT) -DOPT_LEVEL3DS=\"$(OPT)$(CORE_FLAVOR)\"
   ifneq ($(strip $(DIAG)),)
 	DIAG_DEFS := -DDIAG3DS
   endif

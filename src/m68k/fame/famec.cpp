@@ -355,6 +355,14 @@ void *mem_handlerWB[M68K_DATABANK];
 void *mem_handlerWW[M68K_DATABANK];
 void *mem_data[M68K_DATABANK];
 
+/* Fast-path tables for the memory access functions below: for a bank that is plain memory for a kind of access (no handler) the
+ * entry is the host pointer to add the 24 bit address to (= mem_data[bank]), for a bank with a handler it is 0. One load tells
+ * "direct access" without first looking at the handler table. Kept in step with mem_handlerXX/mem_data by famec_SetBank(). */
+static hostptr mem_fastRB[M68K_DATABANK];
+static hostptr mem_fastRW[M68K_DATABANK];
+static hostptr mem_fastWB[M68K_DATABANK];
+static hostptr mem_fastWW[M68K_DATABANK];
+
 
 /* Custom function handler */
 typedef int (*opcode_func)(const u32 opcode, M68K_CONTEXT &m68kcontext);
@@ -469,7 +477,12 @@ void famec_SetBank(u32 low_addr, u32 high_addr, hostptr fetch, void *rb, void *r
 		mem_handlerRW[i] = rw;
 		mem_handlerWB[i] = wb;
 		mem_handlerWW[i] = ww;
-		mem_data[i++] = data;
+		mem_data[i] = data;
+		mem_fastRB[i] = rb ? 0 : (hostptr)data;
+		mem_fastRW[i] = rw ? 0 : (hostptr)data;
+		mem_fastWB[i] = wb ? 0 : (hostptr)data;
+		mem_fastWW[i] = ww ? 0 : (hostptr)data;
+		i++;
 	}
 }
 
@@ -485,6 +498,8 @@ void famec_SetWriteHandlers(u32 low_addr, u32 high_addr, void *wb, void *ww)
   {
     mem_handlerWB[i] = wb;
     mem_handlerWW[i] = ww;
+    mem_fastWB[i] = wb ? 0 : (hostptr)mem_data[i];
+    mem_fastWW[i] = ww ? 0 : (hostptr)mem_data[i];
     i++;
   }
 }
@@ -516,7 +531,7 @@ extern "C" void ARM_Write_Long(u32 addr, u32 data);
 
 #else
 
-static __attribute__ ((noinline)) u8 Read_Byte(u32 addr)
+static __attribute__ ((noinline)) u8 Read_Byte_o(u32 addr)
 {
 	u32 i;
 	u8 val;
@@ -534,7 +549,7 @@ static __attribute__ ((noinline)) u8 Read_Byte(u32 addr)
 	return val;
 }
 
-static __attribute__ ((noinline)) u16 Read_Word(u32 addr)
+static __attribute__ ((noinline)) u16 Read_Word_o(u32 addr)
 {
 	u32 i;
 	u32 val;
@@ -568,12 +583,56 @@ static __attribute__ ((noinline)) u16 Read_Word(u32 addr)
 	return val;
 }
 
-static INLINE u32 Read_Long(u32 addr)
+/* Byte and word accesses. Without FAME_INLINE_MEM they are the out-of-line functions above. With it (make FASTMEM=1) the common case,
+ * a bank without handler (and an even address for words), is done in the caller; everything else, including all accesses that
+ * go to handlers, still takes the out-of-line functions, so the behaviour is the same. Costs code size (every access site grows). */
+#ifdef FAME_INLINE_MEM
+static INLINE u8 Read_Byte(u32 addr)
 {
-   return (Read_Word(addr) << 16) | (Read_Word(addr + 2) /*& 0xFFFF*/);
+   u32 a = addr & M68K_ADR_MASK;
+   hostptr b = mem_fastRB[a >> M68K_DATASFT];
+   if (likely(b != 0))
+      return *(const u8 *)(b + (a ^ 1));
+   return Read_Byte_o(addr);
 }
 
-static __attribute__ ((noinline)) void Write_Byte(u32 addr, u8 data)
+static INLINE u16 Read_Word(u32 addr)
+{
+   u32 a = addr & M68K_ADR_MASK;
+   hostptr b = mem_fastRW[a >> M68K_DATASFT];
+   if (likely(b != 0 && !(a & 1)))
+      return *(const u16 *)(b + a);
+   return Read_Word_o(addr);
+}
+#else
+static INLINE u8 Read_Byte(u32 addr)
+{
+   return Read_Byte_o(addr);
+}
+
+static INLINE u16 Read_Word(u32 addr)
+{
+   return Read_Word_o(addr);
+}
+#endif
+
+/* A long is two words: one bank lookup and one call instead of two of each when both halves are in the same bank without handler
+ * (even address, not the last word of a 64K bank); everything else is exactly the two word accesses it used to be. The halves
+ * are accessed as words (a long on the Amiga is stored as two byte-swapped words in this core, and the host address of an
+ * even Amiga address is only 2-byte aligned for some banks). */
+static __attribute__ ((noinline)) u32 Read_Long(u32 addr)
+{
+   u32 a = addr & M68K_ADR_MASK;
+   hostptr b = mem_fastRW[a >> M68K_DATASFT];
+   if (likely(b != 0 && !(a & 1) && (a & 0xFFFF) != 0xFFFE))
+   {
+      const u16 *p = (const u16 *)(b + a);
+      return ((u32)p[0] << 16) | p[1];
+   }
+   return (Read_Word_o(addr) << 16) | (Read_Word_o(addr + 2) /*& 0xFFFF*/);
+}
+
+static __attribute__ ((noinline)) void Write_Byte_o(u32 addr, u8 data)
 {
 	u32 i;
 
@@ -588,7 +647,7 @@ static __attribute__ ((noinline)) void Write_Byte(u32 addr, u8 data)
 	}
 }
 
-static __attribute__ ((noinline)) void Write_Word(u32 addr, u16 data)
+static __attribute__ ((noinline)) void Write_Word_o(u32 addr, u16 data)
 {
 	u32 i;
 
@@ -617,10 +676,51 @@ static __attribute__ ((noinline)) void Write_Word(u32 addr, u16 data)
    }
 }
 
-static INLINE void Write_Long(u32 addr, u32 data)
+#ifdef FAME_INLINE_MEM
+static INLINE void Write_Byte(u32 addr, u8 data)
 {
-   Write_Word(addr, data >> 16);
-   Write_Word(addr + 2, data /*& 0xFFFF*/);
+   u32 a = addr & M68K_ADR_MASK;
+   hostptr b = mem_fastWB[a >> M68K_DATASFT];
+   if (likely(b != 0))
+      *(u8 *)(b + (a ^ 1)) = data;
+   else
+      Write_Byte_o(addr, data);
+}
+
+static INLINE void Write_Word(u32 addr, u16 data)
+{
+   u32 a = addr & M68K_ADR_MASK;
+   hostptr b = mem_fastWW[a >> M68K_DATASFT];
+   if (likely(b != 0 && !(a & 1)))
+      *(u16 *)(b + a) = data;
+   else
+      Write_Word_o(addr, data);
+}
+#else
+static INLINE void Write_Byte(u32 addr, u8 data)
+{
+   Write_Byte_o(addr, data);
+}
+
+static INLINE void Write_Word(u32 addr, u16 data)
+{
+   Write_Word_o(addr, data);
+}
+#endif
+
+static __attribute__ ((noinline)) void Write_Long(u32 addr, u32 data)
+{
+   u32 a = addr & M68K_ADR_MASK;
+   hostptr b = mem_fastWW[a >> M68K_DATASFT];
+   if (likely(b != 0 && !(a & 1) && (a & 0xFFFF) != 0xFFFE))
+   {
+      u16 *p = (u16 *)(b + a);
+      p[0] = (u16)(data >> 16);
+      p[1] = (u16)data;
+      return;
+   }
+   Write_Word_o(addr, data >> 16);
+   Write_Word_o(addr + 2, data /*& 0xFFFF*/);
 }
 
 
