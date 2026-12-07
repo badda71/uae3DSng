@@ -118,6 +118,7 @@ enum {
 	PC_FETCH_CALLS,		/* update_fetch calls that got past the early return */
 	PC_FETCH_CYCLES,	/* colour clocks they had to cover (until - last_fetch_hpos) */
 	PC_ONE_PRE,		/* ONE_FETCH steps before the fast path (aligning to a plane-0 fetch) */
+	PC_BUNDLE,		/* first blocks of a line that were done at once (instead of PC_ONE_PRE steps) */
 	PC_ONE_TAIL,		/* ONE_FETCH steps after it (or all of them if the fast path was not taken) */
 	PC_LONG,		/* do_long_fetch calls (the fast path) */
 	PC_LONG_CYCLES,		/* colour clocks they covered */

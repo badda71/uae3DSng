@@ -24,6 +24,10 @@
  * Nothing is skipped over a hardware event: the k are limited so that the time stays before the next event, as it does in the same
  * chunk without skipping, and an interrupt that is pending (and would be taken) switches this off for the chunk.
  *
+ * Up to four loops are remembered (one entry each, with the values they read when they were probed). A loop that is probed again with other
+ * values in memory (a word that an interrupt counts down: it is another value every frame) replaces its own entry, not the oldest one
+ * (same_loop()), otherwise every chunk would try all of the stale entries of the same loop first.
+ *
  * Not skipped: loops that read the position of the beam (VHPOSR, VPOSR), timers, the TOD or the ICR of the CIAs, the disk or the
  * joystick/pot registers, loops with a counter in memory or in registers (dbf), loops that write the chips and call routines far away.
  *
@@ -67,7 +71,6 @@ struct il_entry
 	unsigned bpc[IL_MAXB];                 /* ... PC, SR and registers (D0-D7, A0-A7) there */
 	unsigned short bsr[IL_MAXB];
 	unsigned bregs[IL_MAXB][16];
-	unsigned bhash[IL_MAXB];
 	unsigned p;                            /* cycles of an iteration */
 	unsigned ncia;                         /* accesses to the CIA in an iteration (every one waits for the next CIA clock) */
 	unsigned nr, nw;
@@ -106,7 +109,7 @@ static void diag_fail (struct il_entry *e, const struct il_read *rd, unsigned no
 
 static struct
 {
-	unsigned hash, pc;
+	unsigned regs[16], pc;    /* the registers and PC at the start of the last chunk */
 	int same, backoff, fails;
 } st;
 
@@ -121,21 +124,31 @@ static void get_regs (const M68K_CONTEXT *c, unsigned *d)
 	}
 }
 
-static unsigned hash_regs (const unsigned *d)
-{
-	unsigned h = 2166136261u;
-	int i;
-	for (i = 0; i < 16; i++)
-		h = (h ^ d[i]) * 16777619u;
-	return h;
-}
-
 static int same_regs (const M68K_CONTEXT *c, const unsigned *d)
 {
 	int i;
 	for (i = 0; i < 8; i++)
 		if (c->dreg[i].D != d[i] || c->areg[i].D != d[8 + i])
 			return 0;
+	return 1;
+}
+
+/* Is the loop that was just probed (b) the one of an entry that is known (a)? That is the case when it goes through the same states: a loop
+ * that waits for a counter that something else counts down is probed again and again, every time with another value in memory, and the
+ * entries would all be the same loop with other values (and every chunk would try every one of them). The new one is the better one. */
+static int same_loop (const struct il_entry *a, const struct il_entry *b)
+{
+	unsigned i, j;
+	if (!a->valid || a->nb != b->nb || a->p != b->p)
+		return 0;
+	for (i = 0; i < b->nb; i++)
+	{
+		for (j = 0; j < a->nb; j++)
+			if (a->bpc[j] == b->bpc[i] && a->bsr[j] == b->bsr[i] && memcmp (a->bregs[j], b->bregs[i], sizeof a->bregs[j]) == 0)
+				break;
+		if (j == a->nb)
+			return 0;
+	}
 	return 1;
 }
 
@@ -400,7 +413,6 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 		e->bpc[n] = c->pc;
 		e->bsr[n] = c->sr;
 		get_regs (c, e->bregs[n]);
-		e->bhash[n] = hash_regs (e->bregs[n]);
 		n++;
 		m68k_emulate_ex (0, 1);
 		c->cycles_counter = cc0;
@@ -427,12 +439,27 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 
 	if (ok && analyze (e, n, used, cur0, ne0))
 	{
-		/* keep it in the place of the oldest one */
-		struct il_entry *old = &entries[0];
+		/* the place of the same loop if it is known (with the values of an earlier time), else of the oldest one */
+		struct il_entry *old = NULL;
 		unsigned i;
 		for (i = 0; i < IL_ENTRIES; i++)
-			if (!entries[i].valid || (old->valid && (int) (entries[i].stamp - old->stamp) < 0))
+			if (same_loop (&entries[i], e))
+			{
 				old = &entries[i];
+				DG (dg.repl++);
+				break;
+			}
+		if (!old)
+		{
+			old = &entries[0];
+			for (i = 0; i < IL_ENTRIES; i++)
+				if (!entries[i].valid || (old->valid && (int) (entries[i].stamp - old->stamp) < 0))
+					old = &entries[i];
+		}
+#ifdef DIAG3DS
+		e->fails = old->valid ? old->fails : 0;
+		e->skips = old->valid ? old->skips : 0;
+#endif
 		memcpy (old, e, sizeof (*old));
 		old->valid = 1;
 		old->stamp = ++stamp_counter;
@@ -470,7 +497,7 @@ void idleskip_reset (void)
 void idleskip_emulate (unsigned cycles)
 {
 	M68K_CONTEXT *c = m68k_get_context ();
-	unsigned regs[16], h, i, b;
+	unsigned i, b;
 
 	if (!mainMenu_idleSkip || cycles < IL_MINBUDGET || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c))
 	{
@@ -480,8 +507,6 @@ void idleskip_emulate (unsigned cycles)
 	}
 	idleskip_stats.chunks++;
 	PROF_ENTER (iskip_pv, PZ_ISKIP);
-	get_regs (c, regs);
-	h = hash_regs (regs);
 
 	/* a loop that is known? */
 	for (i = 0; i < IL_ENTRIES; i++)
@@ -490,18 +515,20 @@ void idleskip_emulate (unsigned cycles)
 		if (!e->valid)
 			continue;
 		for (b = 0; b < e->nb; b++)
-			if (e->bpc[b] == c->pc && e->bhash[b] == h && e->bsr[b] == c->sr && same_regs (c, e->bregs[b]))
+			if (e->bpc[b] == c->pc && e->bsr[b] == c->sr && same_regs (c, e->bregs[b]))
 				break;
 		if (b < e->nb && try_skip (e, c, cycles, 0))
 			return;
 	}
 
 	/* a new one? the registers stay the same from chunk to chunk and the PC stays in a small area */
-	if (h == st.hash && c->pc - st.pc + 128 < 256)
+	if (c->pc - st.pc + 128 < 256 && same_regs (c, st.regs))
 		st.same++;
 	else
+	{
 		st.same = 0;
-	st.hash = h;
+		get_regs (c, st.regs);
+	}
 	st.pc = c->pc;
 	if (st.backoff > 0)
 		st.backoff--;

@@ -1588,6 +1588,51 @@ static void update_fetch (int until, int fm)
 	pos = last_fetch_hpos;
 	cycle_diagram_shift = (last_fetch_hpos - fetch_cycle) & fetchstart_mask;
 
+	/* The first block of a line (from its first fetch cycle up to the fetch of plane 0, which is the last one of the block) is nothing but
+	   the fetch of one word (or long word) for every plane: no DDFSTOP, nothing that is displayed yet (plfleft is -1: flush_display() only
+	   clears toscr_nbits), the DMA is on, and `until` is behind the whole block. That is what the first loop below does one clock at a time
+	   (every step with the tests of ONE_FETCH, a switch over the plane order and fetch()); here the planes are done in one go. fetch() puts
+	   one word of every plane that is on into fetched[]/fetched_aga0/1[] and moves its pointer on, no plane reads what another one wrote,
+	   so the order does not matter. The same state as after the steps: fetch_cycle, toscr_nbits (counted the same way, with the flush
+	   at 16 bits), fetch_state (plane 0 has been fetched) and pos. */
+	if (fetch_state == fetch_started && dma && passed_plfstop == 0 && toscr_nr_planes > 0 && fm_maxplane >= 2 && thisline_decision.plfleft == -1
+		&& (fetch_cycle & fetchstart_mask) == 0 && until - pos >= fm_maxplane && (unsigned) (ddfstop_to_test - pos) >= (unsigned) fm_maxplane)
+	{
+		int np = toscr_nr_planes < fm_maxplane ? toscr_nr_planes : fm_maxplane;
+		int nr, k, t = toscr_nbits;
+		PROF_COUNT(PC_BUNDLE);
+		switch (fm) {
+			case 0:
+				for (nr = 0; nr < np; nr++) {
+					fetched[nr] = CHIPMEM_WGET_CUSTOM (bpl[nr].pt);
+					bpl[nr].pt += 2;
+				}
+				break;
+			case 1:
+				for (nr = 0; nr < np; nr++) {
+					fetched_aga0[nr] = CHIPMEM_LGET_CUSTOM (bpl[nr].pt);
+					bpl[nr].pt += 4;
+				}
+				break;
+			default:
+				for (nr = 0; nr < np; nr++) {
+					fetched_aga1[nr] = CHIPMEM_LGET_CUSTOM (bpl[nr].pt);
+					fetched_aga0[nr] = CHIPMEM_LGET_CUSTOM (bpl[nr].pt + 4);
+					bpl[nr].pt += 8;
+				}
+				break;
+		}
+		fetch_state = fetch_was_plane0;
+		for (k = 0; k < fm_maxplane; k++) {
+			t += toscr_res2;
+			if (t == 16)
+				t = 0;
+		}
+		toscr_nbits = t;
+		fetch_cycle += fm_maxplane;
+		pos += fm_maxplane;
+	}
+
 	/* First, a loop that prepares us for the speedup code.  We want to enter
        the SPEEDUP case with fetch_state == fetch_was_plane0, and then unroll
        whole blocks, so that we end on the same fetch_state again.  */

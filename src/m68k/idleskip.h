@@ -31,6 +31,7 @@ typedef struct
 {
 	unsigned tries;                          /* try_skip calls (a known loop was found at the start of a chunk, or just probed) */
 	unsigned no_time, no_dist, no_k;         /* ... that did nothing: less than 2 CPU cycles left, an event too near for the CIA waits, not one whole iteration left */
+	unsigned repl;                           /* probes that found a loop that was known and took its place (the values it reads were other ones) */
 	unsigned f_code, f_mem, f_peek, f_cia, f_custom;   /* ... where the re-check failed: the code changed, memory read gave another value (f_peek: it could not be read as plain memory), CIA, custom register */
 	idleskip_fail_t last_mem, last_cia, last_custom;   /* the last failure of each kind: PC of the loop, address, value when it was probed, value now */
 	struct { int valid; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
