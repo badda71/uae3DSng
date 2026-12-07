@@ -137,6 +137,7 @@ extern unsigned long dbg_draw_us, dbg_draw_max;           /* drawing.cpp: time s
 
 void flush_block ()
 {
+	PROF_ZONE(PZ_VFLUSH);
 #if !defined(__PSP2__) //no need to unlock screen on Vita unless we have to
 	SDL_UnlockSurface(prSDLScreen);
 #endif
@@ -160,7 +161,7 @@ void flush_block ()
 #endif
 		unsigned long start = read_processor_time();
 #ifdef DIAG3DS
-		log3ds_tick (start < next_synctime ? (unsigned)(next_synctime - start) : 0);   /* deferred log sync, see log3ds.cpp */
+		{ PROF_ZONE(PZ_VLOG); log3ds_tick (start < next_synctime ? (unsigned)(next_synctime - start) : 0); }   /* deferred log sync, see log3ds.cpp */
 		{ static int n = 0; if (n < 5) { write_log("frame %d: now=%lu next_sync=%lu time_per_frame=%lu\n", n, start, next_synctime, time_per_frame); n++; } }
 #endif
 #if defined(__3DS__)
@@ -187,7 +188,7 @@ void flush_block ()
 		{ PROF_ZONE(PZ_FLIP); SDL_Flip(prSDLScreen); }
 		last_synctime = read_processor_time();
 #ifdef __3DS__
-		{ extern void crashdiag_frame (void); crashdiag_frame (); }   /* once per frame: notices a runaway CPU (Guru Meditation banner) */
+		{ extern void crashdiag_frame (void); PROF_ZONE(PZ_VCRASH); crashdiag_frame (); }   /* once per frame: notices a runaway CPU (Guru Meditation banner) */
 #endif
 #ifdef DIAG3DS
 		{ unsigned long fl = last_synctime - flip_t0; dbg_flip_us += fl; if (fl > dbg_flip_max) dbg_flip_max = fl; }
@@ -233,6 +234,20 @@ void flush_block ()
 					idleskip_stats_t *is = &idleskip_stats; unsigned long cyc_frame = frames ? is->cycles / frames : 0;
 					write_log("idleskip: %s, chunks %u, probes %u (ok %u), skips %u, iterations %u, skipped %lu CPU cycles/frame (of about %lu), reval fails %u\n", mainMenu_idleSkip ? "on" : "off", is->chunks, is->probes, is->probes_ok, is->skips, is->iterations, cyc_frame, (unsigned long)(7093790UL / 50) << mainMenu_CPU_speed, is->reval_fail);
 					memset (is, 0, sizeof *is);
+					{	/* why known loops are not skipped, and which loops there are (idleskip.cpp, per frame like the zones line) */
+						idleskip_diag_t d; unsigned i, fr = frames ? frames : 1;
+						idleskip_diag_collect (&d);
+						write_log("idleskip checks (per frame): tries %u | nothing done: less than 2 CPU cycles left %u, event too near %u, no whole iteration left %u | re-check failed: code %u, memory %u (not readable as plain memory %u), CIA %u, custom %u\n",
+							d.tries / fr, d.no_time / fr, d.no_dist / fr, d.no_k / fr, d.f_code / fr, d.f_mem / fr, d.f_peek / fr, d.f_cia / fr, d.f_custom / fr);
+						write_log("idleskip last failures (loop PC, size, address, value when probed, value now): memory %06x %u %06x %x %x | CIA %06x %u %06x %x %x | custom %06x %u %06x %x %x\n",
+							d.last_mem.pc, d.last_mem.size, d.last_mem.addr, d.last_mem.rec, d.last_mem.now,
+							d.last_cia.pc, d.last_cia.size, d.last_cia.addr, d.last_cia.rec, d.last_cia.now,
+							d.last_custom.pc, d.last_custom.size, d.last_custom.addr, d.last_custom.rec, d.last_custom.now);
+						for (i = 0; i < 4; i++)
+							if (d.ent[i].valid)
+								write_log("idleskip loop %u: PC %06x, code from %06x, %u CPU cycles, %u instructions, %u reads (%u CIA), %u writes | per frame: skips %u, failed re-checks %u\n",
+									i, d.ent[i].pc, d.ent[i].code, d.ent[i].p, d.ent[i].nb, d.ent[i].nr, d.ent[i].ncia, d.ent[i].nw, d.ent[i].skips / fr, d.ent[i].fails / fr);
+					}
 				}
 				log3ds_batch (0);
 				t0 = last_synctime; spare = 0; frames = 0; worst = 0; slow = 0; disk_io_us = 0; disk_io_calls = 0;
@@ -714,7 +729,7 @@ void handle_events (void)
 	}
 #ifdef __3DS__
 	/* bottom screen: touch keyboard + touchpad mouse + status bar (once per emulated frame) */
-	uib_update();
+	{ PROF_ZONE(PZ_VUIB); uib_update(); }
 #endif
 #else
 /* Event handling on non-PSP2 systems involves special hooks for certain keys */    

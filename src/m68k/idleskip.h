@@ -24,6 +24,21 @@ typedef struct
 } idleskip_stats_t;
 extern idleskip_stats_t idleskip_stats;
 
+#ifdef DIAG3DS
+/* More about the loops and why a known loop is not skipped (diagnostics builds only: the `idleskip:` lines of the log, sdlgfx.cpp) */
+typedef struct { unsigned pc, addr, rec, now, size; } idleskip_fail_t;
+typedef struct
+{
+	unsigned tries;                          /* try_skip calls (a known loop was found at the start of a chunk, or just probed) */
+	unsigned no_time, no_dist, no_k;         /* ... that did nothing: less than 2 CPU cycles left, an event too near for the CIA waits, not one whole iteration left */
+	unsigned f_code, f_mem, f_peek, f_cia, f_custom;   /* ... where the re-check failed: the code changed, memory read gave another value (f_peek: it could not be read as plain memory), CIA, custom register */
+	idleskip_fail_t last_mem, last_cia, last_custom;   /* the last failure of each kind: PC of the loop, address, value when it was probed, value now */
+	struct { int valid; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
+} idleskip_diag_t;
+/* copies the counters and clears them */
+void idleskip_diag_collect (idleskip_diag_t *out);
+#endif
+
 /* What the idle loop needs to know of the chips (cia.cpp, custom.cpp) */
 int  cia_idle_div10 (void);
 int  cia_idle_peek (unsigned addr);

@@ -2452,7 +2452,7 @@ void vsync_handle_redraw (int long_frame, int lof_changed)
 		framecnt = fs_framecnt;
 
 		if (framecnt == 0)
-			init_drawing_frame ();
+		{ PROF_ZONE(PZ_VINIT); init_drawing_frame (); }
 	}
 }
 

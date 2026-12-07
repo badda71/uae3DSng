@@ -5,6 +5,7 @@
 #include <3ds.h>
 #include <SDL/SDL.h>
 #include "input3ds.h"
+#include "prof3ds.h"
 
 extern int inside_menu;   /* gp2x/menu/menu_main.cpp */
 
@@ -21,7 +22,7 @@ extern "C" void input3ds_init(void)
 
 extern "C" void input3ds_update(void)
 {
-	SDL_PumpEvents();            /* runs hidScanInput() inside the SDL 3DS driver */
+	{ PROF_ZONE(PZ_VPUMP); SDL_PumpEvents(); }            /* runs hidScanInput() inside the SDL 3DS driver */
 	g_held = hidKeysHeld();
 	hidCircleRead(&g_cpad);
 }
@@ -88,7 +89,8 @@ extern "C" int N3DS_PollEvent(SDL_Event *event)
 	}
 	head = tail = 0;
 
-	int ret = SDL_PollEvent(event);          /* also runs hidScanInput() */
+	int ret;
+	{ PROF_ZONE(PZ_VPUMP); ret = SDL_PollEvent(event); }   /* also runs hidScanInput() */
 	if (ret) return ret;
 
 	u32 held = hidKeysHeld();

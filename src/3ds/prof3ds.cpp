@@ -7,6 +7,10 @@
 #include "log3ds.h"
 #include <stdio.h>
 #include <string.h>
+extern "C" {
+#include <3ds/types.h>
+#include <3ds/svc.h>
+}
 
 int prof_cur = PZ_OTHER;
 unsigned long long prof_last = 0;
@@ -19,7 +23,7 @@ volatile unsigned long prof_skip_lo = 0, prof_skip_hi = 0;
 #define TICKS_PER_SEC	268111856ULL
 
 static const char *const zone_name[PZ_MAX] = {
-	"other", "cpu", "custom", "hsync", "decide", "fetch", "flong", "fstep", "ffin", "sprdma", "decspr", "recspr", "copsync", "vsync", "copper", "copwr", "blitter", "audio", "audev", "audfetch", "palcpy", "evt", "spec", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
+	"other", "cpu", "custom", "hsync", "decide", "fetch", "flong", "fstep", "ffin", "sprdma", "decspr", "recspr", "copsync", "vsync", "copper", "copwr", "blitter", "audio", "audev", "audfetch", "palcpy", "evt", "spec", "v_evt", "v_pump", "v_uib", "v_dsync", "v_init", "v_flush", "v_log", "v_crash", "iskip", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
 };
 
 /* cost of one svcGetSystemTick() call in ticks*1000 (measured once) */
@@ -62,7 +66,7 @@ static unsigned long long zone_cost_milli(void)
 void prof_log_report(unsigned frames)
 {
 	if (!frames) return;
-	char line[1400];
+	char line[1800];
 	int n = 0;
 	unsigned long long total = 0, enters = 0;
 	for (int z = 0; z < PZ_MAX; z++) { total += prof_acc[z]; enters += prof_cnt[z]; }
@@ -71,7 +75,7 @@ void prof_log_report(unsigned frames)
 	for (int z = 0; z < PZ_MAX; z++) {
 		unsigned long long us = prof_acc[z] * 1000000ULL / TICKS_PER_SEC / frames;
 		n += snprintf(line + n, sizeof(line) - n, " %s %llu", zone_name[z], us);
-		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_FLONG || z == PZ_FSTEP || z == PZ_FFIN || z == PZ_RECSPR || z == PZ_COPPER || z == PZ_COPWR || z == PZ_BLITTER || z == PZ_AUDIO || z == PZ_AUDEV || z == PZ_AUDFETCH || z == PZ_PALCPY || z == PZ_EVT || z == PZ_SPEC)
+		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_FLONG || z == PZ_FSTEP || z == PZ_FFIN || z == PZ_RECSPR || z == PZ_COPPER || z == PZ_COPWR || z == PZ_BLITTER || z == PZ_AUDIO || z == PZ_AUDEV || z == PZ_AUDFETCH || z == PZ_PALCPY || z == PZ_EVT || z == PZ_SPEC || z == PZ_VPUMP || z == PZ_ISKIP)
 			n += snprintf(line + n, sizeof(line) - n, "(%u)", prof_cnt[z] / frames);
 	}
 	/* every zone entry and exit reads the tick once: 2 reads per entry */
@@ -87,7 +91,7 @@ void prof_log_report(unsigned frames)
 			if (z == PZ_SLEEP || z == PZ_FLIP) continue;
 			long long ticks = (long long) prof_acc[z] - (long long) ((prof_cnt[z] + (unsigned long long) prof_child[z]) * zc / 2000ULL);
 			long long us = ticks * 1000000LL / (long long) TICKS_PER_SEC / (long long) frames;
-			if (z != PZ_OTHER && us < 30 && us > -30) continue;
+			if (z != PZ_OTHER && !(z >= PZ_VEVT && z <= PZ_ISKIP) && us < 30 && us > -30) continue;
 			n += snprintf(line + n, sizeof(line) - n, " %s %lld(%u+%u)", zone_name[z], us, prof_cnt[z] / frames, prof_child[z] / frames);
 		}
 		n += snprintf(line + n, sizeof(line) - n, "   [name time(entries+entries made from it)]");
@@ -106,6 +110,21 @@ void prof_log_report(unsigned frames)
 		prof_cnt[PZ_AUDIO] / frames, prof_ctr[PC_AUD_REGW] / frames, prof_cnt[PZ_AUDEV] / frames, prof_ctr[PC_AUD_HDL] / frames, prof_ctr[PC_AUD_SMP] / frames, prof_cnt[PZ_AUDFETCH] / frames,
 		prof_ctr[PC_EVT0] / frames, prof_ctr[PC_EVT0 + 1] / frames, prof_ctr[PC_EVT0 + 2] / frames, prof_ctr[PC_EVT0 + 3] / frames, prof_ctr[PC_EVT0 + 4] / frames, prof_ctr[PC_EVT0 + 5] / frames, prof_cnt[PZ_EVT] / frames);
 	pcprof_report(frames);
+	{	/* what a svcSleepThread(1) costs while the emulation runs: the SDL driver does one at the start of every event pump (v_pump) */
+		static int measured = 0;
+		if (!measured) {
+			const int n = 20;
+			measured = 1;
+			unsigned long long t0 = svcGetSystemTick();
+			for (int i = 0; i < n; i++) svcSleepThread(1);
+			unsigned long long t1 = svcGetSystemTick();
+			for (int i = 0; i < n; i++) svcSleepThread(0);
+			unsigned long long t2 = svcGetSystemTick();
+			log3ds("svcSleepThread: (1) takes %llu us, (0) takes %llu us (average of %d calls each, measured once while the emulation runs)",
+				(t1 - t0) * 1000000ULL / TICKS_PER_SEC / n, (t2 - t1) * 1000000ULL / TICKS_PER_SEC / n, n);
+		}
+	}
+	prof_last = svcGetSystemTick();		/* the time this report took is not part of the next frame */
 	memset(prof_child, 0, sizeof(prof_child));
 	memset(prof_acc, 0, sizeof(prof_acc));
 	memset(prof_cnt, 0, sizeof(prof_cnt));

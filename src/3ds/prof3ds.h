@@ -16,7 +16,16 @@
  *   decspr   decide_sprites: looking for the sprites that start in the part of the line since the last call (not recording or drawing them)
  *   recspr   record_sprite: expanding the data of one sprite of a line into the pixel buffer (not drawing it: that is `sprite`)
  *   copsync  sync_copper_with_cpu and compute_spcflag_copper at the end of a line (not the copper's own work: that is copper)
- *   vsync    vsync_handler (per-frame bookkeeping), without draw/flip/sleep
+ *   vsync    vsync_handler (per-frame bookkeeping), without draw/flip/sleep and without the v_* parts below
+ *   v_evt    handle_events() in vsync_handler: the pad, touch and key polling, without v_pump and v_uib
+ *   v_pump   SDL_PumpEvents / SDL_PollEvent (hidScanInput and the svcSleepThread(1) the SDL driver does at the start of every pump)
+ *   v_uib    uib_update(): the bottom screen (touch keyboard, status bar)
+ *   v_dsync  drawing_sync_threads(): waiting for the draw thread at the end of the frame
+ *   v_init   init_drawing_frame(): setting up the drawing of the next frame (clearing the sprite pixels, ...)
+ *   v_flush  flush_block(): unlock, banner, speed report bookkeeping, without the sleep, the flip and the two below
+ *   v_log    log3ds_tick(): the deferred sync of the log file
+ *   v_crash  crashdiag_frame(): the per-frame check of the Amiga's exec structures
+ *   iskip    the bookkeeping of the wait-loop skip (idleskip.cpp): looking at the registers of every chunk, checking a known loop, doing the skip - without the 68k instructions it runs
  *   copper   the copper (update_copper): the 2-clock stepping and the instruction decoding, without the register writes below
  *   copwr    the register writes the copper performs (custom_wput_1 from perform_copper_write: colour changes, BPLCON..., decide_line they cause)
  *   blitter  the blitter (do_blitter, blitter_handler, blitter_do_partial; with "Blitter: immediate" the whole blit)
@@ -49,6 +58,7 @@
 
 enum {
 	PZ_OTHER, PZ_CPU, PZ_CUSTOM, PZ_HSYNC, PZ_DECIDE, PZ_FETCH, PZ_FLONG, PZ_FSTEP, PZ_FFIN, PZ_SPRDMA, PZ_DECSPR, PZ_RECSPR, PZ_COPSYNC, PZ_VSYNC, PZ_COPPER, PZ_COPWR, PZ_BLITTER, PZ_AUDIO, PZ_AUDEV, PZ_AUDFETCH, PZ_PALCPY, PZ_EVT, PZ_SPEC,
+	PZ_VEVT, PZ_VPUMP, PZ_VUIB, PZ_VDSYNC, PZ_VINIT, PZ_VFLUSH, PZ_VLOG, PZ_VCRASH, PZ_ISKIP,
 	PZ_DRAW, PZ_PLANAR, PZ_HAM, PZ_SPRITE, PZ_LINE, PZ_FLIP, PZ_SLEEP,
 	PZ_MAX
 };
@@ -98,6 +108,10 @@ struct ProfZone {
 	~ProfZone() { prof_leave(prev); }
 };
 #define PROF_ZONE(z)	ProfZone prof_zone_guard(z)
+/* the same without a block: PROF_VAR(v); PROF_ENTER(v, z); ... PROF_LEAVE(v); (for code that has to leave the zone in the middle of a function) */
+#define PROF_VAR(v)	static int v
+#define PROF_ENTER(v, z)	((v) = prof_enter(z))
+#define PROF_LEAVE(v)	prof_leave(v)
 
 /* event counters for the `fetch:` line (counted where PROF_COUNT/PROF_ADD stand, cleared by prof_log_report) */
 enum {
@@ -151,6 +165,9 @@ void prof_log_report(unsigned frames);
 
 #else
 #define PROF_ZONE(z)	((void)0)
+#define PROF_VAR(v)	static_assert (1, "")
+#define PROF_ENTER(v, z)	((void)0)
+#define PROF_LEAVE(v)	((void)0)
 #define PROF_COUNT(c)	((void)0)
 #define PROF_ADD(c, n)	((void)0)
 #define PROF_COUNT_COP(c)	((void)0)

@@ -39,6 +39,7 @@
 #include <string.h>
 #include "m68k/fame/fame.h"
 #include "idleskip.h"
+#include "prof3ds.h"
 
 extern int mainMenu_idleSkip;
 extern int mainMenu_CPU_speed;
@@ -75,11 +76,33 @@ struct il_entry
 	unsigned code_addr, code_len;
 	unsigned short code[IL_MAXCODE / 2];
 	unsigned stamp;
+#ifdef DIAG3DS
+	unsigned fails, skips;                 /* diagnostics: failed re-checks and skips since the last report */
+#endif
 };
 
 static struct il_entry entries[IL_ENTRIES];
 static struct il_entry scratch;
 static unsigned stamp_counter;
+
+/* the time of the skip's own work (not the 68k instructions it runs) is the zone `iskip` of the diagnostics build: it is entered at the
+ * start of a chunk and left before the instructions are run (try_skip, probe and idleskip_emulate leave it where they call the core) */
+PROF_VAR (iskip_pv);
+
+#ifdef DIAG3DS
+static idleskip_diag_t dg;
+#define DG(x) (x)
+/* kind: 0 memory read gave another value, 1 CIA, 2 custom register, 3 memory could not be read as plain memory */
+static void diag_fail (struct il_entry *e, const struct il_read *rd, unsigned now, int kind)
+{
+	idleskip_fail_t *f = kind == 1 ? &dg.last_cia : kind == 2 ? &dg.last_custom : &dg.last_mem;
+	if (kind == 0) dg.f_mem++; else if (kind == 1) dg.f_cia++; else if (kind == 2) dg.f_custom++; else dg.f_peek++;
+	f->pc = e->bpc[0]; f->addr = rd->addr; f->rec = rd->val; f->now = now; f->size = rd->size;
+	e->fails++;
+}
+#else
+#define DG(x) ((void) 0)
+#endif
 
 static struct
 {
@@ -137,32 +160,55 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 	unsigned long dist;
 	int waits;
 
+	DG (dg.tries++);
 	left = (cycles << mainMenu_CPU_speed) - used;
 	if ((int) left < 2)
+	{
+		DG (dg.no_time++);
 		return 0;
+	}
 	if (memcmp (famec_code_ptr (e->code_addr), e->code, e->code_len) != 0)
 	{
 		e->valid = 0;
 		idleskip_stats.reval_fail++;
+		DG (dg.f_code++);
+		DG (e->fails++);
 		return 0;
 	}
 	for (i = 0; i < e->nr; i++)
 	{
 		unsigned v;
+		int now;
 		const struct il_read *rd = &e->r[i];
 		switch (rd->kind)
 		{
 		case RD_MEM:
-			if (!famec_peek (rd->addr, rd->size, &v) || v != rd->val)
+			if (!famec_peek (rd->addr, rd->size, &v))
+			{
+				DG (diag_fail (e, rd, ~0u, 3));
 				goto changed;
+			}
+			if (v != rd->val)
+			{
+				DG (diag_fail (e, rd, v, 0));
+				goto changed;
+			}
 			break;
 		case RD_CIA:
-			if (cia_idle_peek (rd->addr) != (int) rd->val)
+			now = cia_idle_peek (rd->addr);
+			if (now != (int) rd->val)
+			{
+				DG (diag_fail (e, rd, (unsigned) now, 1));
 				goto changed;
+			}
 			break;
 		default:
-			if (custom_idle_peek (rd->addr) != (int) rd->val)
+			now = custom_idle_peek (rd->addr);
+			if (now != (int) rd->val)
+			{
+				DG (diag_fail (e, rd, (unsigned) now, 2));
 				goto changed;
+			}
 			break;
 		}
 	}
@@ -177,13 +223,19 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 		unsigned long clk = cia_idle_clock (), per = e->ncia * clk, kmax;
 		dist = nextevent - currcycle;
 		if (dist <= per + 3 * clk)
+		{
+			DG (dg.no_dist++);
 			return 0;
+		}
 		kmax = (dist - 3 * clk - 1) / per;
 		if (k > kmax)
 			k = (unsigned) kmax;
 	}
 	if (k == 0)
+	{
+		DG (dg.no_k++);
 		return 0;
+	}
 
 	for (i = 0; i < e->nw; i++)
 		famec_poke (e->w[i].addr, e->w[i].size, e->w[i].val);
@@ -193,7 +245,9 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 	idleskip_stats.skips++;
 	idleskip_stats.iterations += k;
 	idleskip_stats.cycles += k * e->p;
+	DG (e->skips++);
 
+	PROF_LEAVE (iskip_pv);
 	m68k_emulate_ex (cycles, left - k * e->p);
 	e->stamp = ++stamp_counter;
 	return 1;
@@ -385,8 +439,13 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 		idleskip_stats.probes_ok++;
 		st.fails = 0;
 		st.backoff = 0;
-		if (used < budget && try_skip (old, c, cycles, used))
-			return;
+		if (used < budget)
+		{
+			PROF_ENTER (iskip_pv, PZ_ISKIP);
+			if (try_skip (old, c, cycles, used))
+				return;
+			PROF_LEAVE (iskip_pv);
+		}
 	}
 	else
 	{
@@ -420,6 +479,7 @@ void idleskip_emulate (unsigned cycles)
 		return;
 	}
 	idleskip_stats.chunks++;
+	PROF_ENTER (iskip_pv, PZ_ISKIP);
 	get_regs (c, regs);
 	h = hash_regs (regs);
 
@@ -447,8 +507,34 @@ void idleskip_emulate (unsigned cycles)
 		st.backoff--;
 	else if (st.same >= IL_SAME)
 	{
+		PROF_LEAVE (iskip_pv);
 		probe (c, cycles);
 		return;
 	}
+	PROF_LEAVE (iskip_pv);
 	m68k_emulate (cycles);
 }
+
+#ifdef DIAG3DS
+void idleskip_diag_collect (idleskip_diag_t *out)
+{
+	unsigned i;
+	for (i = 0; i < IL_ENTRIES; i++)
+	{
+		const struct il_entry *e = &entries[i];
+		dg.ent[i].valid = e->valid;
+		dg.ent[i].pc = e->bpc[0];
+		dg.ent[i].code = e->code_addr;
+		dg.ent[i].p = e->p;
+		dg.ent[i].nb = e->nb;
+		dg.ent[i].nr = e->nr;
+		dg.ent[i].ncia = e->ncia;
+		dg.ent[i].nw = e->nw;
+		dg.ent[i].fails = entries[i].fails;
+		dg.ent[i].skips = entries[i].skips;
+		entries[i].fails = entries[i].skips = 0;
+	}
+	*out = dg;
+	memset (&dg, 0, sizeof dg);
+}
+#endif

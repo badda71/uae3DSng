@@ -1078,7 +1078,9 @@ static __inline__ void long_fetch_aga_2_1(int plane, int nwords, int dma)
 	long_fetch_aga_2_end()
 }
 #else
-STATIC_INLINE void long_fetch_aga (int plane, int nwords, int weird_number_of_bits, int fm, int dma)
+/* LONG_FETCH_GENERIC_BEGIN: the stepwise version (16 bits per pass). The fast version below does the same for every scroll delay it covers;
+ * this one still does the others. (Both are tested against each other on the host, see DEBUG_CHANGES.md C3.) */
+STATIC_INLINE void long_fetch_aga_generic (int plane, int nwords, int weird_number_of_bits, int fm, int dma)
 {
 	uae_u32 *real_pt = (uae_u32 *)pfield_xlateptr (bpl[plane].pt /*+ bpl[plane].off*/, nwords * 2);
 	int tmp_nbits = out_nbits;
@@ -1177,6 +1179,134 @@ STATIC_INLINE void long_fetch_aga (int plane, int nwords, int weird_number_of_bi
 	fetched_aga1[plane] = fetchval1;
 	outword[plane] = outval;
 }
+/* LONG_FETCH_GENERIC_END */
+
+/* LONG_FETCH_FAST_BEGIN
+ *
+ * What the stepwise version above computes, seen from the outside: a fetch unit is W = 16 << fm bits wide (fm 1: 32, fm 2: 64). The
+ * display register of a plane is the new unit followed by the one before it, 2 W bits (todisplay[plane][4..], the new unit in the low
+ * words). For every unit the loop takes 1 << fm times 16 bits out of it, from bit W - 16 + delay downwards in steps of 16: together that
+ * is the W bits [delay, delay + W) of the register, most significant 16 bits first (delay = toscr_delay[plane & 1]). Those 16 bit pieces
+ * are packed into the 32 bit words of the line buffer behind the out_nbits bits that are still waiting from before: the stream is cut
+ * into words of 32 bits, the first word being the waiting bits and the first bits of the unit. W is a multiple of 32, so the number of
+ * waiting bits is the same after every unit and after the call.
+ *
+ * So one unit is a funnel shift of the register by `delay` (done on 32 bit words, the shift being the same for the whole call) and one
+ * or two words written, instead of two or four passes of the stepwise loop. Everything the stepwise version leaves behind is kept:
+ * the display register (the unit that was used is copied to the old half), the data fetched one unit ahead, and outword[plane]: that is
+ * the last 16 bit piece, with the one before it above it unless 0 < out_nbits < 16 (then the pending bits had to be completed first
+ * and the register holds only the last piece). Only the bits below out_nbits of it are ever looked at, but all of them are kept the same.
+ *
+ * Delays above W (which would read behind the register) take the stepwise version. */
+#define LF_FUNNEL(a, b)	(RZ ? (a) : ((a) >> r) | ((b) << (32 - r)))
+
+template <int FM, int Q, bool RZ>
+static void long_fetch_aga_fast (int plane, int nwords, int dma, int r)
+{
+	uae_u32 *real_pt = (uae_u32 *)pfield_xlateptr (bpl[plane].pt /*+ bpl[plane].off*/, nwords * 2);
+	const int t = out_nbits;
+	uae_u32 pend = outword[plane];
+	uae_u32 fv0 = fetched_aga0[plane];
+	uae_u32 fv1 = fetched_aga1[plane];
+	uae_u32 *dp = (uae_u32 *)(line_data[next_lineno] + (plane<<1)*MAX_WORDS_PER_LINE) + out_offs;
+	uae_u32 *td = todisplay[plane] + 4;
+	uae_u32 o0 = td[FM == 2 ? 2 : 1];	/* the unit before the new one: low word ... */
+	uae_u32 o1 = td[3];			/* ... and high word (fm 2 only) */
+	uae_u32 last = 0;
+	int done = 0;
+
+	if (dma)
+		bpl[plane].pt += nwords << 1;
+
+	if (real_pt == 0)
+		return;
+
+	while (nwords > 0) {
+		uae_u32 hi = 0, lo;
+		if (FM == 2) {
+			/* register words: fv0, fv1 (new), o0, o1 (old) */
+			if (Q == 0) {
+				lo = LF_FUNNEL (fv0, fv1);
+				hi = LF_FUNNEL (fv1, o0);
+			} else if (Q == 1) {
+				lo = LF_FUNNEL (fv1, o0);
+				hi = LF_FUNNEL (o0, o1);
+			} else {
+				lo = o0;
+				hi = o1;
+			}
+			if (t == 0) {
+				*dp++ = hi;
+				*dp++ = lo;
+			} else {
+				*dp++ = (pend << (32 - t)) | (hi >> t);
+				*dp++ = (hi << (32 - t)) | (lo >> t);
+				pend = lo;
+			}
+			o0 = fv0;
+			o1 = fv1;
+		} else {
+			/* register words: fv0 (new), o0 (old) */
+			if (Q == 0)
+				lo = LF_FUNNEL (fv0, o0);
+			else
+				lo = o0;
+			if (t == 0)
+				*dp++ = lo;
+			else {
+				*dp++ = (pend << (32 - t)) | (lo >> t);
+				pend = lo;
+			}
+			o0 = fv0;
+		}
+		last = lo;
+		done = 1;
+
+		nwords -= 1 << FM;
+
+		if (dma) {
+			if (FM == 1)
+				fv0 = do_get_mem_long (real_pt);
+			else {
+				fv1 = do_get_mem_long (real_pt);
+				fv0 = do_get_mem_long (real_pt + 1);
+			}
+			real_pt += FM;
+		}
+	}
+
+	if (done) {
+		td[0] = o0;
+		if (FM == 2) {
+			td[1] = o1;
+			td[2] = o0;
+			td[3] = o1;
+		} else
+			td[1] = o0;
+		outword[plane] = (t > 0 && t < 16) ? (last & 0xFFFF) : last;
+	}
+	fetched_aga0[plane] = fv0;
+	fetched_aga1[plane] = fv1;
+}
+#undef LF_FUNNEL
+
+STATIC_INLINE void long_fetch_aga (int plane, int nwords, int weird_number_of_bits, int fm, int dma)
+{
+	int d = toscr_delay[plane & 1];
+	if (fm == 1) {
+		if (d == 0)		{ long_fetch_aga_fast<1, 0, true> (plane, nwords, dma, 0); return; }
+		if (d < 32)		{ long_fetch_aga_fast<1, 0, false> (plane, nwords, dma, d); return; }
+		if (d == 32)		{ long_fetch_aga_fast<1, 1, true> (plane, nwords, dma, 0); return; }
+	} else if (fm == 2) {
+		if (d == 0)		{ long_fetch_aga_fast<2, 0, true> (plane, nwords, dma, 0); return; }
+		if (d < 32)		{ long_fetch_aga_fast<2, 0, false> (plane, nwords, dma, d); return; }
+		if (d == 32)		{ long_fetch_aga_fast<2, 1, true> (plane, nwords, dma, 0); return; }
+		if (d < 64)		{ long_fetch_aga_fast<2, 1, false> (plane, nwords, dma, d - 32); return; }
+		if (d == 64)		{ long_fetch_aga_fast<2, 2, true> (plane, nwords, dma, 0); return; }
+	}
+	long_fetch_aga_generic (plane, nwords, weird_number_of_bits, fm, dma);
+}
+/* LONG_FETCH_FAST_END */
 
 #define long_fetch_aga_1_0(hpos, nwords, dma) { long_fetch_aga (hpos, nwords,  0, 1, dma); }
 #define long_fetch_aga_1_1(hpos, nwords, dma) { long_fetch_aga (hpos, nwords,  1, 1, dma); }
@@ -3921,7 +4051,7 @@ static void vsync_handler (void)
 
 	/* all lines of the frame are recorded: let the draw thread (if any) finish them before the events below can open the menu,
 	 * change the screen mode, ... (the wait itself is counted as `draw`) */
-	drawing_sync_threads ();
+	{ PROF_ZONE(PZ_VDSYNC); drawing_sync_threads (); }
 
   fpscounter();
 
@@ -3930,7 +4060,7 @@ static void vsync_handler (void)
 	
 	{
 		static int back_joy0button=0;
-		handle_events ();
+		{ PROF_ZONE(PZ_VEVT); handle_events (); }
 		getjoystate (0, &joy1dir, &joy1button);
 		getjoystate (1, &joy0dir, &joy0button);
 		// parallel port joysticks
