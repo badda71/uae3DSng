@@ -2076,6 +2076,84 @@ void m68k_emulate_ex(s32 cycles, s32 io_cycles)
   finish_emulate(cycles - pm68kcontext->cycles_not_done - (pm68kcontext->io_cycle_counter >> mainMenu_CPU_speed));
 }
 
+/***************************************************************************/
+/* m68k_emulate_path(): the same as n calls of m68k_emulate_ex (0, 1), each */
+/* followed by a look at the PC, but the entry and exit of the core (the    */
+/* registers, the interrupt check) are done once: they cost more than a     */
+/* simple instruction does. Used by idleskip.cpp to run an iteration of a   */
+/* wait for the beam for real.                                              */
+/* The PC after the i-th instruction has to be pcs[(start + i) % count].    */
+/* It stops after the first instruction that                                */
+/*   - has another PC after it, or                                          */
+/*   - took an exception or an interrupt (famec_special_count changed), or  */
+/*     halted the CPU: its cycles are in *used,                              */
+/*   - released the time slice (m68k_release_timeslice): *released is 1,    */
+/*     *op is its CPU cycles, they are not in *used.                         */
+/* Nothing is run if the CPU is halted or an interrupt would be taken.      */
+/* Returns the number of instructions that went as expected (n if all);     */
+/* *used is the CPU cycles of the instructions that were run.               */
+/***************************************************************************/
+unsigned m68k_emulate_path(const unsigned *pcs, unsigned count, unsigned start, unsigned n, unsigned *used, unsigned *op, int *released)
+{
+  M68K_CONTEXT *pm68kcontext = &m68kcontext;
+  unsigned done = 0, idx = start, cyc = 0;
+  const unsigned sp0 = famec_special_count, rel0 = famec_release_count;
+
+  *released = 0;
+  *op = 0;
+
+  pm68kcontext->execinfo |= M68K_RUNNING;
+  SET_SR(pm68kcontext->sr)
+  flag_I = M68K_PPL;
+  SET_PC(pm68kcontext->pc)
+  pm68kcontext->more_cycles_to_do = 0;
+  pm68kcontext->cycles_not_done = 0;
+
+  if (!(pm68kcontext->execinfo & M68K_HALTED) && interrupt_chk__(*pm68kcontext) <= 0)
+  {
+    /* a time slice that is released inside an instruction sets the counter to 0, the instruction then takes its cycles off it (so -counter is its cycles) */
+    pm68kcontext->io_cycle_counter = 0x40000000;
+    while (done < n)
+    {
+      u32 Opcode;
+      const s32 before = pm68kcontext->io_cycle_counter;
+      FETCH_WORD(Opcode);
+      if(flag_T) // This flag may be changed in execution of opcode, so we have to check first
+      {
+        int op_cycles = JumpTable[Opcode](Opcode, *pm68kcontext);
+        pm68kcontext->io_cycle_counter = pm68kcontext->io_cycle_counter - op_cycles;
+        execute_exception(M68K_TRACE_EX);
+      }
+      else
+      {
+        int op_cycles = JumpTable[Opcode](Opcode, *pm68kcontext);
+        pm68kcontext->io_cycle_counter = pm68kcontext->io_cycle_counter - op_cycles;
+      }
+      if (famec_release_count != rel0)
+      {
+        *released = 1;
+        *op = (unsigned) -pm68kcontext->io_cycle_counter;
+        break;
+      }
+      cyc += (unsigned) (before - pm68kcontext->io_cycle_counter);
+      if (famec_special_count != sp0 || (pm68kcontext->execinfo & M68K_HALTED))
+        break;
+      {
+        u32 pc_now = GET_PC
+        if (pc_now != pcs[idx])
+          break;
+      }
+      done++;
+      if (++idx == count)
+        idx = 0;
+    }
+  }
+
+  *used = cyc;
+  finish_emulate(0);
+  return done;
+}
+
 void m68k_emulate(s32 cycles)
 {
   m68k_emulate_ex(cycles, cycles << mainMenu_CPU_speed);

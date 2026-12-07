@@ -315,7 +315,7 @@ static int beam_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, uns
 {
 	unsigned cc0 = c->cycles_counter, used = 0, budget = cycles << mainMenu_CPU_speed;
 	unsigned long ne0 = nextevent;
-	unsigned sp0 = famec_special_count, rel0 = famec_release_count;
+	unsigned sp0 = famec_special_count;
 	unsigned s_regs[16];
 	unsigned short s_sr = c->sr;
 	int ok = 0, released = 0, iter;
@@ -331,31 +331,21 @@ static int beam_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, uns
 	get_regs (c, s_regs);
 	for (iter = 0; iter < 2; iter++)
 	{
-		unsigned n, used1 = used, acc1 = idleskip_access_count;
+		unsigned used1 = used, acc1 = idleskip_access_count, u, op, done;
 		unsigned long cur1 = currcycle;
-		int path = 1;
+		int rel;
 
-		for (n = 0; n < e->nb; n++)
+		done = m68k_emulate_path (e->bpc, e->nb, (b + 1) % e->nb, e->nb, &u, &op, &rel);
+		c->cycles_counter = cc0;
+		if (rel)
 		{
-			unsigned want = e->bpc[(b + n + 1) % e->nb];
-			m68k_emulate_ex (0, 1);
-			c->cycles_counter = cc0;
-			if (famec_release_count != rel0)
-			{
-				unsigned op = (unsigned) -c->io_cycle_counter;
-				unsigned sh = mainMenu_CPU_speed;
-				c->cycles_counter = cc0 + cycles - ((budget - used) >> sh) + ((op + (1u << sh) - 1) >> sh);
-				released = 1;
-				break;
-			}
-			used += 1 - c->io_cycle_counter;
-			if (famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c) || c->pc != want)
-			{
-				path = 0;
-				break;
-			}
+			unsigned sh = mainMenu_CPU_speed;
+			c->cycles_counter = cc0 + cycles - ((budget - (used + u)) >> sh) + ((op + (1u << sh) - 1) >> sh);
+			released = 1;
+			break;
 		}
-		if (released || !path)
+		used += u;
+		if (done != e->nb || famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c))
 			break;
 		/* was it the iteration of the probe? */
 		if (used - used1 != e->p || idleskip_access_count - acc1 != e->nacc || nextevent != ne0 || currcycle - cur1 > e->n006)

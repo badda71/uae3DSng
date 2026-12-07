@@ -208,6 +208,7 @@ void     m68k_init(int force_table);
 unsigned m68k_reset(void);
 void     m68k_emulate(int n);
 void     m68k_emulate_ex(int n, int io_cycles);   /* the CPU runs io_cycles CPU cycles; cycles_counter gets n - what is left of them (in n units) */
+unsigned m68k_emulate_path(const unsigned *pcs, unsigned count, unsigned start, unsigned n, unsigned *used, unsigned *op, int *released);   /* up to n instructions in one call, the PC after each must be pcs[(start + i) % count] (idleskip.cpp) */
 unsigned m68k_get_pc(void);
 int      m68k_fetch(unsigned address);
 
