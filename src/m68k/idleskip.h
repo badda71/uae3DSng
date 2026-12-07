@@ -30,7 +30,7 @@ typedef struct { unsigned pc, addr, rec, now, size; } idleskip_fail_t;
 typedef struct
 {
 	unsigned tries;                          /* try_skip calls (a known loop was found at the start of a chunk, or just probed) */
-	unsigned beam_runs, beam_fail, no_room;   /* beam waits: iterations run for real to look at them, of which did not come back to the start as the probe saw it, and skips not done because the copper would have to be synchronised again */
+	unsigned beam_runs, beam_second, beam_fail, no_room;   /* beam waits: iterations run for real to look at them, of which needed a second one (the registers had the beam of the line before), of which did not come back to a state as the probe saw it, and skips not done because the copper would have to be synchronised again */
 	unsigned no_time, no_dist, no_k;         /* ... that did nothing: less than 2 CPU cycles left, an event too near for the CIA waits, not one whole iteration left */
 	unsigned repl;                           /* probes that found a loop that was known and took its place (the values it reads were other ones) */
 	unsigned f_code, f_mem, f_peek, f_cia, f_custom;   /* ... where the re-check failed: the code changed, memory read gave another value (f_peek: it could not be read as plain memory), CIA, custom register */

@@ -23,7 +23,7 @@ volatile unsigned long prof_skip_lo = 0, prof_skip_hi = 0;
 #define TICKS_PER_SEC	268111856ULL
 
 static const char *const zone_name[PZ_MAX] = {
-	"other", "cpu", "custom", "hsync", "decide", "fetch", "flong", "fstep", "ffin", "sprdma", "decspr", "recspr", "copsync", "vsync", "copper", "copwr", "blitter", "audio", "audev", "audfetch", "palcpy", "evt", "spec", "v_evt", "v_pump", "v_uib", "v_dsync", "v_init", "v_flush", "v_log", "v_crash", "iskip", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
+	"other", "cpu", "custom", "hsync", "decide", "fetch", "flong", "fstep", "ffin", "sprdma", "decspr", "recspr", "copsync", "vsync", "copper", "copwr", "blitter", "audio", "audev", "audfetch", "palcpy", "evt", "spec", "v_evt", "v_pump", "v_uib", "v_dsync", "v_init", "v_flush", "v_log", "v_crash", "iskip", "bstep", "draw", "planar", "ham", "sprite", "line", "flip", "sleep"
 };
 
 /* cost of one svcGetSystemTick() call in ticks*1000 (measured once) */
@@ -75,7 +75,7 @@ void prof_log_report(unsigned frames)
 	for (int z = 0; z < PZ_MAX; z++) {
 		unsigned long long us = prof_acc[z] * 1000000ULL / TICKS_PER_SEC / frames;
 		n += snprintf(line + n, sizeof(line) - n, " %s %llu", zone_name[z], us);
-		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_FLONG || z == PZ_FSTEP || z == PZ_FFIN || z == PZ_RECSPR || z == PZ_COPPER || z == PZ_COPWR || z == PZ_BLITTER || z == PZ_AUDIO || z == PZ_AUDEV || z == PZ_AUDFETCH || z == PZ_PALCPY || z == PZ_EVT || z == PZ_SPEC || z == PZ_VPUMP || z == PZ_ISKIP)
+		if (z == PZ_CPU || z == PZ_CUSTOM || z == PZ_FETCH || z == PZ_FLONG || z == PZ_FSTEP || z == PZ_FFIN || z == PZ_RECSPR || z == PZ_COPPER || z == PZ_COPWR || z == PZ_BLITTER || z == PZ_AUDIO || z == PZ_AUDEV || z == PZ_AUDFETCH || z == PZ_PALCPY || z == PZ_EVT || z == PZ_SPEC || z == PZ_VPUMP || z == PZ_ISKIP || z == PZ_BSTEP)
 			n += snprintf(line + n, sizeof(line) - n, "(%u)", prof_cnt[z] / frames);
 	}
 	/* every zone entry and exit reads the tick once: 2 reads per entry */
@@ -91,7 +91,7 @@ void prof_log_report(unsigned frames)
 			if (z == PZ_SLEEP || z == PZ_FLIP) continue;
 			long long ticks = (long long) prof_acc[z] - (long long) ((prof_cnt[z] + (unsigned long long) prof_child[z]) * zc / 2000ULL);
 			long long us = ticks * 1000000LL / (long long) TICKS_PER_SEC / (long long) frames;
-			if (z != PZ_OTHER && !(z >= PZ_VEVT && z <= PZ_ISKIP) && us < 30 && us > -30) continue;
+			if (z != PZ_OTHER && !(z >= PZ_VEVT && z <= PZ_BSTEP) && us < 30 && us > -30) continue;
 			n += snprintf(line + n, sizeof(line) - n, " %s %lld(%u+%u)", zone_name[z], us, prof_cnt[z] / frames, prof_child[z] / frames);
 		}
 		n += snprintf(line + n, sizeof(line) - n, "   [name time(entries+entries made from it)]");

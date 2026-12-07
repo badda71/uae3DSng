@@ -237,8 +237,8 @@ void flush_block ()
 					{	/* why known loops are not skipped, and which loops there are (idleskip.cpp, per frame like the zones line) */
 						idleskip_diag_t d; unsigned i, fr = frames ? frames : 1;
 						idleskip_diag_collect (&d);
-						write_log("idleskip checks (per frame): tries %u | nothing done: less than 2 CPU cycles left %u, event too near %u, no whole iteration left %u | re-check failed: code %u, memory %u (not readable as plain memory %u), CIA %u, custom %u | probes that replaced a known loop (in the 5 s) %u | beam waits: iterations run for real %u, not as the probe saw them %u, not skipped because of the copper %u\n",
-							d.tries / fr, d.no_time / fr, d.no_dist / fr, d.no_k / fr, d.f_code / fr, d.f_mem / fr, d.f_peek / fr, d.f_cia / fr, d.f_custom / fr, d.repl, d.beam_runs / fr, d.beam_fail / fr, d.no_room / fr);
+						write_log("idleskip checks (per frame): tries %u | nothing done: less than 2 CPU cycles left %u, event too near %u, no whole iteration left %u | re-check failed: code %u, memory %u (not readable as plain memory %u), CIA %u, custom %u | probes that replaced a known loop (in the 5 s) %u | beam waits: iterations run for real %u (a second one needed in %u), not as the probe saw them %u, not skipped because of the copper %u\n",
+							d.tries / fr, d.no_time / fr, d.no_dist / fr, d.no_k / fr, d.f_code / fr, d.f_mem / fr, d.f_peek / fr, d.f_cia / fr, d.f_custom / fr, d.repl, d.beam_runs / fr, d.beam_second / fr, d.beam_fail / fr, d.no_room / fr);
 						write_log("idleskip last failures (loop PC, size, address, value when probed, value now): memory %06x %u %06x %x %x | CIA %06x %u %06x %x %x | custom %06x %u %06x %x %x\n",
 							d.last_mem.pc, d.last_mem.size, d.last_mem.addr, d.last_mem.rec, d.last_mem.now,
 							d.last_cia.pc, d.last_cia.size, d.last_cia.addr, d.last_cia.rec, d.last_cia.now,

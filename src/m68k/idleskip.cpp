@@ -105,6 +105,8 @@ static unsigned stamp_counter;
 /* the time of the skip's own work (not the 68k instructions it runs) is the zone `iskip` of the diagnostics build: it is entered at the
  * start of a chunk and left before the instructions are run (try_skip, probe and idleskip_emulate leave it where they call the core) */
 PROF_VAR (iskip_pv);
+/* the real iterations of a wait for the beam (beam_chunk()): zone `bstep` */
+PROF_VAR (bstep_pv);
 
 #ifdef DIAG3DS
 static idleskip_diag_t dg;
@@ -303,17 +305,20 @@ static int skip_beam (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsi
 /* A beam entry at the start of a chunk, with the CPU at boundary b of the iteration (the PC is that of the entry, the registers are not looked
  * at: they have the beam in them, and that is another one every line). One iteration is run for real, instruction by instruction like in the
  * probe, and it has to be the one the probe saw: the same PCs, the same CPU cycles, the same accesses to the custom chips (counted: no
- * others, and no CIA at all), the CPU in the same state at the end as at the start, and no event or exception. That is what the next
- * iterations do too: they start in the same state and read the same (nothing else changes inside the chunk, and the iteration writes
- * nothing). Everything is run for real, so what is left over of the chunk is run in any case. Returns 0 if nothing was run. */
+ * others, and no CIA at all), no event or exception. If the CPU is then in the state it started in, the iterations after it do the same
+ * (they start in the same state and read the same: nothing else changes inside the chunk, and the iteration writes nothing).
+ * The first chunk after the beam has moved to another line does not end in the state it started in: the registers still had what the beam was
+ * in the line before (d0 of a long read of VPOSR). The state after that iteration is the one the following iterations start in, so a second
+ * iteration is run and has to end in the state the first one ended in, then the same holds from there on.
+ * Everything is run for real, so what is left over of the chunk is run in any case. Returns 0 if nothing was run. */
 static int beam_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned b)
 {
-	unsigned cc0 = c->cycles_counter, n = 0, used = 0, budget = cycles << mainMenu_CPU_speed;
-	unsigned long cur0 = currcycle, ne0 = nextevent;
-	unsigned sp0 = famec_special_count, rel0 = famec_release_count, acc0 = idleskip_access_count;
+	unsigned cc0 = c->cycles_counter, used = 0, budget = cycles << mainMenu_CPU_speed;
+	unsigned long ne0 = nextevent;
+	unsigned sp0 = famec_special_count, rel0 = famec_release_count;
 	unsigned s_regs[16];
 	unsigned short s_sr = c->sr;
-	int ok = 0, released = 0;
+	int ok = 0, released = 0, iter;
 
 	if (budget < 2 * e->p + 1)
 	{
@@ -322,28 +327,55 @@ static int beam_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, uns
 	}
 	DG (dg.beam_runs++);
 	PROF_LEAVE (iskip_pv);
+	PROF_ENTER (bstep_pv, PZ_BSTEP);
 	get_regs (c, s_regs);
-	while (n < e->nb)
+	for (iter = 0; iter < 2; iter++)
 	{
-		unsigned want = e->bpc[(b + n + 1) % e->nb];
-		m68k_emulate_ex (0, 1);
-		c->cycles_counter = cc0;
-		n++;
-		if (famec_release_count != rel0)
+		unsigned n, used1 = used, acc1 = idleskip_access_count;
+		unsigned long cur1 = currcycle;
+		int path = 1;
+
+		for (n = 0; n < e->nb; n++)
 		{
-			unsigned op = (unsigned) -c->io_cycle_counter;
-			unsigned sh = mainMenu_CPU_speed;
-			c->cycles_counter = cc0 + cycles - ((budget - used) >> sh) + ((op + (1u << sh) - 1) >> sh);
-			released = 1;
+			unsigned want = e->bpc[(b + n + 1) % e->nb];
+			m68k_emulate_ex (0, 1);
+			c->cycles_counter = cc0;
+			if (famec_release_count != rel0)
+			{
+				unsigned op = (unsigned) -c->io_cycle_counter;
+				unsigned sh = mainMenu_CPU_speed;
+				c->cycles_counter = cc0 + cycles - ((budget - used) >> sh) + ((op + (1u << sh) - 1) >> sh);
+				released = 1;
+				break;
+			}
+			used += 1 - c->io_cycle_counter;
+			if (famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c) || c->pc != want)
+			{
+				path = 0;
+				break;
+			}
+		}
+		if (released || !path)
+			break;
+		/* was it the iteration of the probe? */
+		if (used - used1 != e->p || idleskip_access_count - acc1 != e->nacc || nextevent != ne0 || currcycle - cur1 > e->n006)
+			break;
+		if (c->sr == s_sr && same_regs (c, s_regs))
+		{
+			ok = 1;           /* the state it started in (the first iteration), or the state the first one ended in (the second) */
 			break;
 		}
-		used += 1 - c->io_cycle_counter;
-		if (famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c) || c->pc != want)
-			break;
-		if (n == e->nb && c->sr == s_sr && same_regs (c, s_regs))
-			ok = 1;
+		if (iter == 0)
+		{
+			if (budget < 3 * e->p + 1)
+				break;
+			get_regs (c, s_regs);
+			s_sr = c->sr;
+			DG (dg.beam_second++);
+		}
 	}
-	if (ok && used == e->p && idleskip_access_count - acc0 == e->nacc && nextevent == ne0 && currcycle - cur0 <= e->n006)
+	PROF_LEAVE (bstep_pv);
+	if (ok)
 	{
 		PROF_ENTER (iskip_pv, PZ_ISKIP);
 		if (skip_beam (e, c, cycles, used))
