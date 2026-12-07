@@ -18,14 +18,20 @@
  * the next iteration does exactly the same. So at the start of a chunk (or right after the probe) the reads are looked at again (memory,
  * CIA, custom registers: they are read without any side effect), and when they still give the same values, k iterations are skipped:
  *   - the writes of the loop are done (they do not change from iteration to iteration),
- *   - cycles_counter is advanced by k times the length of the iteration, the CIA does the waits of k times its accesses (cia_idle_waits()),
+ *   - the time of the chunk is shortened by k times the length of the iteration, the CIA does the waits of k times its accesses
+ *     (cia_idle_waits()),
  *   - the rest of the chunk (more than 0 and at most one iteration) is run normally, so the chunk ends in the same place as it does without skipping.
  * Nothing is skipped over a hardware event: the k are limited so that the time stays before the next event, as it does in the same
  * chunk without skipping, and an interrupt that is pending (and would be taken) switches this off for the chunk.
  *
  * Not skipped: loops that read the position of the beam (VHPOSR, VPOSR), timers, the TOD or the ICR of the CIAs, the disk or the
- * joystick/pot registers, loops with a counter in memory or in registers (dbf), loops that write the chips, call routines far away, and all
- * loops while the CPU speed is not the original one (the budget of a chunk is not a multiple of the iteration then).
+ * joystick/pot registers, loops with a counter in memory or in registers (dbf), loops that write the chips and call routines far away.
+ *
+ * The CPU speed (7, 14, 28, 56 MHz): the core gives a chunk of n machine cycles n << speed CPU cycles (io_cycle_counter), every instruction
+ * takes its CPU cycles off, and only at the end of the chunk the cycles that were used are turned back into machine cycles, rounded up
+ * once (finish_emulate). So everything here is counted in CPU cycles, the unit of the core's counter: the length of an iteration, the time
+ * the probe has used, the time that is left. A skip takes k iterations off the CPU cycles of the chunk and m68k_emulate_ex() runs the rest
+ * (with the chunk's n for the end), so that the machine cycles that the chunk adds are exactly those of the chunk without skipping.
  *
  * The result is the same as without skipping, except for one thing: the value last read from the custom chip bus (last_custom_value) when
  * the chunk ends in the part that was skipped. It only matters for reads of registers that cannot be read. */
@@ -123,14 +129,16 @@ static int irq_pending (const M68K_CONTEXT *c)
 
 
 /* Does the loop of this entry go on the way it did? Then skip as many iterations as fit in the time of the chunk that is left, and run the
- * rest. Returns 0 when nothing was done (the caller runs the chunk). */
-static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles)
+ * rest. cycles is the chunk (machine cycles), used the CPU cycles of it that are already done (the probe). Returns 0 when nothing was done
+ * (the caller runs the chunk). */
+static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned used)
 {
-	unsigned i, k;
+	unsigned i, k, left;
 	unsigned long dist;
 	int waits;
 
-	if (cycles < 2)
+	left = (cycles << mainMenu_CPU_speed) - used;
+	if ((int) left < 2)
 		return 0;
 	if (memcmp (famec_code_ptr (e->code_addr), e->code, e->code_len) != 0)
 	{
@@ -160,7 +168,7 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles)
 	}
 
 	/* whole iterations, so that between 1 cycle and an iteration is left for the part that is run */
-	k = (cycles - 1) / e->p;
+	k = (left - 1) / e->p;
 	waits = e->ncia && cia_idle_div10 () != 0;
 	if (waits)
 	{
@@ -179,7 +187,6 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles)
 
 	for (i = 0; i < e->nw; i++)
 		famec_poke (e->w[i].addr, e->w[i].size, e->w[i].val);
-	c->cycles_counter += k * e->p;
 	if (waits)
 		cia_idle_waits ((unsigned long) k * e->ncia);
 
@@ -187,7 +194,7 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles)
 	idleskip_stats.iterations += k;
 	idleskip_stats.cycles += k * e->p;
 
-	m68k_emulate (cycles - k * e->p);
+	m68k_emulate_ex (cycles, left - k * e->p);
 	e->stamp = ++stamp_counter;
 	return 1;
 
@@ -303,29 +310,57 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 }
 
 
-/* Runs the next instructions one by one, up to the point where the CPU is in the same state again. */
+/* The rest of a chunk of cycles machine cycles of which the CPU has done used CPU cycles (the time is not in cycles_counter: it is cc0 there) */
+static void run_rest (M68K_CONTEXT *c, unsigned cc0, unsigned cycles, unsigned used)
+{
+	int left = (int) ((cycles << mainMenu_CPU_speed) - used);
+
+	c->cycles_counter = cc0;
+	if (left > 0)
+		m68k_emulate_ex (cycles, left);
+	else
+		c->cycles_counter = cc0 + cycles - (left >> mainMenu_CPU_speed);   /* what finish_emulate() adds */
+}
+
+
+/* Runs the next instructions one by one, up to the point where the CPU is in the same state again. The chunk is run in pieces: every piece
+ * is one instruction with one CPU cycle to run (it stops after that instruction), and the time it took is what the core's counter lost
+ * (io_cycle_counter). cycles_counter is not touched by the pieces, it gets what the whole chunk has to add at the end. */
 static void probe (M68K_CONTEXT *c, unsigned cycles)
 {
 	struct il_entry *e = &scratch;
-	unsigned cc0 = c->cycles_counter, n = 0, used;
+	unsigned cc0 = c->cycles_counter, n = 0, used = 0;
+	unsigned budget = cycles << mainMenu_CPU_speed;
 	unsigned long cur0 = currcycle, ne0 = nextevent;
-	int ok = 0;
+	int ok = 0, released = 0;
 	unsigned s_pc = c->pc, s_regs[16];
 	unsigned short s_sr = c->sr;
-	unsigned sp0 = famec_special_count;
+	unsigned sp0 = famec_special_count, rel0 = famec_release_count;
 
 	idleskip_stats.probes++;
 	get_regs (c, s_regs);
 
 	famec_probe_begin ();
-	while (n < IL_MAXB && c->cycles_counter - cc0 < cycles)
+	while (n < IL_MAXB && used < budget)
 	{
 		e->bpc[n] = c->pc;
 		e->bsr[n] = c->sr;
 		get_regs (c, e->bregs[n]);
 		e->bhash[n] = hash_regs (e->bregs[n]);
 		n++;
-		m68k_emulate (1);
+		m68k_emulate_ex (0, 1);
+		c->cycles_counter = cc0;
+		if (famec_release_count != rel0)
+		{
+			/* the instruction ended the chunk (m68k_release_timeslice(): the blitter was started, ...): the chunk has to end here, with
+			 * the CPU cycles that were not done given back like in the core (io was 0 afterwards, the instruction took -io) */
+			unsigned op = (unsigned) -c->io_cycle_counter;
+			unsigned sh = mainMenu_CPU_speed;
+			c->cycles_counter = cc0 + cycles - ((budget - used) >> sh) + ((op + (1u << sh) - 1) >> sh);
+			released = 1;
+			break;
+		}
+		used += 1 - c->io_cycle_counter;
 		if (famec_probe.bad || famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c))
 			break;
 		if (c->pc == s_pc && c->sr == s_sr && same_regs (c, s_regs))
@@ -336,7 +371,6 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 	}
 	famec_probe_end ();
 
-	used = c->cycles_counter - cc0;
 	if (ok && analyze (e, n, used, cur0, ne0))
 	{
 		/* keep it in the place of the oldest one */
@@ -351,7 +385,7 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 		idleskip_stats.probes_ok++;
 		st.fails = 0;
 		st.backoff = 0;
-		if (used < cycles && try_skip (old, c, cycles - used))
+		if (used < budget && try_skip (old, c, cycles, used))
 			return;
 	}
 	else
@@ -362,8 +396,8 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 		if (st.backoff > IL_MAXBACKOFF)
 			st.backoff = IL_MAXBACKOFF;
 	}
-	if (used < cycles)
-		m68k_emulate (cycles - used);
+	if (!released)
+		run_rest (c, cc0, cycles, used);
 }
 
 
@@ -379,7 +413,7 @@ void idleskip_emulate (unsigned cycles)
 	M68K_CONTEXT *c = m68k_get_context ();
 	unsigned regs[16], h, i, b;
 
-	if (!mainMenu_idleSkip || mainMenu_CPU_speed != 0 || cycles < IL_MINBUDGET || irq_pending (c))
+	if (!mainMenu_idleSkip || cycles < IL_MINBUDGET || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c))
 	{
 		st.same = 0;
 		m68k_emulate (cycles);
@@ -398,7 +432,7 @@ void idleskip_emulate (unsigned cycles)
 		for (b = 0; b < e->nb; b++)
 			if (e->bpc[b] == c->pc && e->bhash[b] == h && e->bsr[b] == c->sr && same_regs (c, e->bregs[b]))
 				break;
-		if (b < e->nb && try_skip (e, c, cycles))
+		if (b < e->nb && try_skip (e, c, cycles, 0))
 			return;
 	}
 

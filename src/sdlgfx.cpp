@@ -231,7 +231,7 @@ void flush_block ()
 				prof_log_report(frames);   /* zones: line, see prof3ds.h */
 				{	/* the 68k wait-loop skip (idleskip.cpp): how many chunks it looked at, how often it skipped and what that saved */
 					idleskip_stats_t *is = &idleskip_stats; unsigned long cyc_frame = frames ? is->cycles / frames : 0;
-					write_log("idleskip: %s, chunks %u, probes %u (ok %u), skips %u, iterations %u, skipped %lu 68k cycles/frame (of about %lu), reval fails %u\n", mainMenu_idleSkip && mainMenu_CPU_speed == 0 ? "on" : "off", is->chunks, is->probes, is->probes_ok, is->skips, is->iterations, cyc_frame, (unsigned long)(7093790UL / 50), is->reval_fail);
+					write_log("idleskip: %s, chunks %u, probes %u (ok %u), skips %u, iterations %u, skipped %lu CPU cycles/frame (of about %lu), reval fails %u\n", mainMenu_idleSkip ? "on" : "off", is->chunks, is->probes, is->probes_ok, is->skips, is->iterations, cyc_frame, (unsigned long)(7093790UL / 50) << mainMenu_CPU_speed, is->reval_fail);
 					memset (is, 0, sizeof *is);
 				}
 				log3ds_batch (0);

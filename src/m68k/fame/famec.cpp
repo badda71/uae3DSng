@@ -734,6 +734,7 @@ static __attribute__ ((noinline)) void Write_Long(u32 addr, u32 data)
  * accesses are slower while it is on, so it is only used for the short time a loop is looked at. */
 famec_probe_t famec_probe;
 unsigned famec_special_count;   /* exceptions and interrupts taken, trap handlers called (execute_exception) */
+unsigned famec_release_count;   /* m68k_release_timeslice() calls that ended a running chunk early */
 
 #ifndef USE_ARMNEON
 static void *pr_hRB[M68K_DATABANK], *pr_hRW[M68K_DATABANK], *pr_hWB[M68K_DATABANK], *pr_hWW[M68K_DATABANK];
@@ -1104,6 +1105,7 @@ void m68k_release_timeslice(void)
 {
 	if (m68kcontext.execinfo & M68K_RUNNING)
 	{
+		famec_release_count++;
 		m68kcontext.cycles_not_done = m68kcontext.io_cycle_counter >> mainMenu_CPU_speed;
 		m68kcontext.io_cycle_counter = 0;
 	}
@@ -1977,8 +1979,13 @@ static u32 getDivs68kCycles(s32 dividend, s16 divisor)
 /***************************************************************************/
 /* m68k_emulate()                                                          */
 /* Parametros: Numero de ciclos a ejecutar                                 */
+/* m68k_emulate_ex(): the same, but the time the CPU may run is given in   */
+/* CPU cycles (the unit of io_cycle_counter, cycles << CPU speed for the   */
+/* normal call); the time that is added to cycles_counter is still         */
+/* cycles - what is left of it. Used by idleskip.cpp, which has to run a   */
+/* chunk in pieces and a part of it as skipped.                            */
 /***************************************************************************/
-void m68k_emulate(s32 cycles)
+void m68k_emulate_ex(s32 cycles, s32 io_cycles)
 {
   M68K_CONTEXT *pm68kcontext = &m68kcontext;
   
@@ -2000,7 +2007,7 @@ void m68k_emulate(s32 cycles)
 	SET_PC(pm68kcontext->pc)
 
 	/* guardar ciclos de ejecucion solicitados */
-	pm68kcontext->io_cycle_counter = cycles << mainMenu_CPU_speed;
+	pm68kcontext->io_cycle_counter = io_cycles;
   pm68kcontext->more_cycles_to_do = 0;
   pm68kcontext->cycles_not_done = 0;
   
@@ -2067,4 +2074,9 @@ void m68k_emulate(s32 cycles)
   } while (pm68kcontext->io_cycle_counter > 0);  
 
   finish_emulate(cycles - pm68kcontext->cycles_not_done - (pm68kcontext->io_cycle_counter >> mainMenu_CPU_speed));
+}
+
+void m68k_emulate(s32 cycles)
+{
+  m68k_emulate_ex(cycles, cycles << mainMenu_CPU_speed);
 }

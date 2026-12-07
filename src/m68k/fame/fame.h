@@ -207,6 +207,7 @@ extern "C" {
 void     m68k_init(int force_table);
 unsigned m68k_reset(void);
 void     m68k_emulate(int n);
+void     m68k_emulate_ex(int n, int io_cycles);   /* the CPU runs io_cycles CPU cycles; cycles_counter gets n - what is left of them (in n units) */
 unsigned m68k_get_pc(void);
 int      m68k_fetch(unsigned address);
 
@@ -233,6 +234,7 @@ typedef struct
 } famec_probe_t;
 extern famec_probe_t famec_probe;
 extern unsigned famec_special_count;
+extern unsigned famec_release_count;
 void famec_probe_begin(void);
 void famec_probe_end(void);
 int  famec_peek(unsigned addr, int size, unsigned *val);
