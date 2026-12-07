@@ -120,6 +120,8 @@ enum {
 	PC_ONE_PRE,		/* ONE_FETCH steps before the fast path (aligning to a plane-0 fetch) */
 	PC_BUNDLE,		/* first blocks of a line that were done at once (instead of PC_ONE_PRE steps) */
 	PC_ONE_TAIL,		/* ONE_FETCH steps after it (or all of them if the fast path was not taken) */
+	PC_IDLE_RUNS,		/* runs of idle clocks (nothing fetched) that were done at once instead of ONE_FETCH steps */
+	PC_IDLE_CLOCKS,		/* the clocks in those runs */
 	PC_LONG,		/* do_long_fetch calls (the fast path) */
 	PC_LONG_CYCLES,		/* colour clocks they covered */
 	PC_NO_PLFSTOP,		/* fast path refused: already past the end of the fetch (passed_plfstop) */

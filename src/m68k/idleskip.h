@@ -30,11 +30,12 @@ typedef struct { unsigned pc, addr, rec, now, size; } idleskip_fail_t;
 typedef struct
 {
 	unsigned tries;                          /* try_skip calls (a known loop was found at the start of a chunk, or just probed) */
+	unsigned beam_runs, beam_fail, no_room;   /* beam waits: iterations run for real to look at them, of which did not come back to the start as the probe saw it, and skips not done because the copper would have to be synchronised again */
 	unsigned no_time, no_dist, no_k;         /* ... that did nothing: less than 2 CPU cycles left, an event too near for the CIA waits, not one whole iteration left */
 	unsigned repl;                           /* probes that found a loop that was known and took its place (the values it reads were other ones) */
 	unsigned f_code, f_mem, f_peek, f_cia, f_custom;   /* ... where the re-check failed: the code changed, memory read gave another value (f_peek: it could not be read as plain memory), CIA, custom register */
 	idleskip_fail_t last_mem, last_cia, last_custom;   /* the last failure of each kind: PC of the loop, address, value when it was probed, value now */
-	struct { int valid; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
+	struct { int valid, beam; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
 } idleskip_diag_t;
 /* copies the counters and clears them */
 void idleskip_diag_collect (idleskip_diag_t *out);
@@ -46,6 +47,18 @@ int  cia_idle_peek (unsigned addr);
 unsigned long cia_idle_clock (void);
 void cia_idle_waits (unsigned long n);
 int  custom_idle_peek (unsigned addr);
+
+/* Counts the accesses of the 68k to the custom chips and the CIAs (custom.cpp, cia.cpp): the loop of a beam wait is run for real once, and
+ * this is how it is seen that it did the accesses that were noted when it was probed and no others */
+extern unsigned idleskip_access_count;
+
+/* Reads of VPOSR and VHPOSR (custom.cpp). Inside one chunk of 68k time the beam does not move for the 68k, so a repeated read gives the same
+ * value, only the Kickstart 3 hack of custom_wget_1() makes every repeated read of VHPOSR with the same value take one unit of time (1/512 clock).
+ * custom_beam_room(): how many repeated reads of VHPOSR give the same value as the last one, and are nothing but a read (0: the copper
+ * would have to be brought up to date again, so the reads are not repeated; 0xFFFFFFFF: any number). custom_beam_reads(n): what n repeated
+ * reads of VHPOSR do (the time that the hack takes). */
+unsigned custom_beam_room (void);
+void custom_beam_reads (unsigned n);
 
 #ifdef __cplusplus
 }

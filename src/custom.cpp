@@ -1563,12 +1563,41 @@ static __inline__ int ONE_FETCH(int POS, int DDFSTOP, int DMA, int FM)
 	return 0;
 }
 
+/* How many clocks from `pos` on can be done at once because each of them does nothing but count? With 32 or 64 bit fetch (or in the higher
+   resolutions) only the first fm_maxplane clocks of a fetch block fetch anything, the rest of the block (24 of 32 clocks with 64 bit lores
+   fetch) is idle. Such a clock of ONE_FETCH only does fetch_cycle++, toscr_nbits += toscr_res2 and flush_display() when toscr_nbits is 16
+   (every 16 / toscr_res2 clocks). It does that as long as: the bitplane DMA is on (without it the unit boundaries would have to be looked
+   at), the clock is not a fetch clock (fetch_cycle & fetchstart_mask >= fm_maxplane, which also means it is not at the start of a fetch unit:
+   passed_plfstop is not looked at), and, as long as DDFSTOP is not passed, the clock is not the one that is DDFSTOP (it would set
+   passed_plfstop). The run ends before the clock that has to flush, so the caller flushes after it, as the step would have done, and before
+   `until`. A result below 2 means: use ONE_FETCH. */
+STATIC_INLINE int idle_clocks (int pos, int until, int ddfstop_to_test, int dma)
+{
+	int cs, m, k;
+	if (!dma)
+		return 0;
+	cs = fetch_cycle & fetchstart_mask;
+	if (cs < fm_maxplane)
+		return 0;
+	m = fetchstart - cs;
+	if (until - pos < m)
+		m = until - pos;
+	if (!passed_plfstop && ddfstop_to_test >= pos && ddfstop_to_test - pos < m)
+		m = ddfstop_to_test - pos;		/* 0 if this clock is DDFSTOP: ONE_FETCH has to do it */
+	if (toscr_nbits < 16 && ((16 - toscr_nbits) % toscr_res2) == 0) {
+		k = (16 - toscr_nbits) / toscr_res2;
+		if (k < m)
+			m = k;
+	}
+	return m;
+}
+
 static void update_fetch (int until, int fm)
 {
 	PROF_ZONE(PZ_FETCH);
 	int pos;
 	int dma = dmaen (DMA_BITPLANE);
-	int ddfstop_to_test;
+	int ddfstop_to_test, m;
 
 	if ((framecnt != 0) || (passed_plfstop == 3))
 		return;
@@ -1651,6 +1680,17 @@ static void update_fetch (int until, int fm)
 			break;
 
 		fetch_state = fetch_started;
+		m = idle_clocks (pos, until, ddfstop_to_test, dma);
+		if (m >= 2) {
+			PROF_COUNT(PC_IDLE_RUNS);
+			PROF_ADD(PC_IDLE_CLOCKS, m);
+			fetch_cycle += m;
+			toscr_nbits += m * toscr_res2;
+			if (toscr_nbits == 16)
+				flush_display (fm);
+			pos += m - 1;
+			continue;
+		}
 		PROF_COUNT(PC_ONE_PRE);
 		if (ONE_FETCH(pos, ddfstop_to_test, dma, fm))
 		   return;
@@ -1726,6 +1766,17 @@ static void update_fetch (int until, int fm)
 		if (fetch_state == fetch_was_plane0)
 			beginning_of_plane_block (pos, fm);
 		fetch_state = fetch_started;
+		m = idle_clocks (pos, until, ddfstop_to_test, dma);
+		if (m >= 2) {
+			PROF_COUNT(PC_IDLE_RUNS);
+			PROF_ADD(PC_IDLE_CLOCKS, m);
+			fetch_cycle += m;
+			toscr_nbits += m * toscr_res2;
+			if (toscr_nbits == 16)
+				flush_display (fm);
+			pos += m - 1;
+			continue;
+		}
 		PROF_COUNT(PC_ONE_TAIL);
 		if (ONE_FETCH(pos, ddfstop_to_test, dma, fm))
 		   return;
@@ -4624,6 +4675,7 @@ static __inline__ uae_u32 REGPARAM2 custom_wget_1 (uaecptr addr)
 
 uae_u32 REGPARAM2 custom_wget (uaecptr addr)
 {
+    idleskip_access_count++;
 #ifdef FAST_COPPER
     sync_copper_with_cpu (current_hpos (), 1, addr);
 #else
@@ -4645,6 +4697,7 @@ uae_u32 REGPARAM2 custom_wget (uaecptr addr)
 
 uae_u32 REGPARAM2 custom_bget (uaecptr addr)
 {
+    idleskip_access_count++;
     return (custom_wget_1 (addr & 0xfffe) >> (addr & 1 ? 0 : 8)) & 0xFF;
 }
 
@@ -4660,6 +4713,42 @@ int custom_idle_peek (unsigned addr)
      default: return -1;
     }
     return (v >> (addr & 1 ? 0 : 8)) & 0xFF;
+}
+
+/* For the skipping of beam waits (m68k/idleskip.cpp): a loop that does nothing but read VPOSR and VHPOSR. Inside a chunk of 68k time the time
+ * stands still for the 68k (currcycle moves at the end of the chunk, apart from the waits of the CIA), so these registers give the same value to
+ * every read, the copper is brought up to date to the same hpos every time, and only the hack in custom_wget_1() (Kickstart 3 and 4: a read of
+ * VHPOSR that gives the same value as the last one takes 1 unit of time) lets the time move, and, after enough of these (CYCLE_UNIT), the hpos.
+ * How many repeated reads of VHPOSR can be skipped, with the same value, in the time as it is now: 0 when sync_copper_with_cpu() would do
+ * more than nothing for the read of a beam register (the copper event is active and it is at the end of the line or at or after the first
+ * place where the copper writes a register that the read depends on: it would be taken off and scheduled again from the new time), else
+ * the number of reads until the hpos changes if the hack is there, else any. update_copper() does nothing when it is called again for
+ * the same hpos (it has gone up to there before). */
+unsigned custom_beam_room (void)
+{
+    if (eventtab[ev_copper].active) {
+#ifdef FAST_COPPER
+	int hpos = current_hpos ();
+	if (hpos == maxhpos || (hpos >= (int) cop_state.first_sync
+		&& ((cop_state.regtypes_modified & (regtypes[0x004] | regtypes[0x006])) != 0)))
+	    return 0;
+#else
+	return 0;
+#endif
+    }
+    {
+	extern int kickstart;
+	if (kickstart == 3 || kickstart == 4)
+	    return CYCLE_UNIT - (unsigned) ((get_cycles () - eventtab[ev_hsync].oldcycles) % CYCLE_UNIT);
+    }
+    return 0xFFFFFFFFu;
+}
+
+void custom_beam_reads (unsigned n)
+{
+    extern int kickstart;
+    if (kickstart == 3 || kickstart == 4)
+	currcycle += n;
 }
 
 uae_u32 REGPARAM2 custom_lget (uaecptr addr)
@@ -4839,6 +4928,8 @@ void REGPARAM2 custom_wput (uaecptr addr, uae_u32 value)
 {
 	PROF_ZONE(PZ_CUSTOM);
     int hpos = current_hpos ();
+
+    idleskip_access_count++;
 
 #ifdef FAST_COPPER
     sync_copper_with_cpu (hpos, 1, addr);

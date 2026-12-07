@@ -97,8 +97,8 @@ void prof_log_report(unsigned frames)
 		n += snprintf(line + n, sizeof(line) - n, "   [name time(entries+entries made from it)]");
 		log3ds("%s", line);
 	}
-	log3ds("fetch (per frame): update_fetch %u calls over %u clocks | one-by-one steps %u before + %u after the fast path (first blocks done at once instead: %u) | fast path %u times over %u clocks | fast path refused: past plfstop %u, ddf changed %u, dma off %u, not at unit start %u, scroll delay differs %u, plane count differs %u, short %u | flush_display shifts %u",
-		prof_ctr[PC_FETCH_CALLS] / frames, prof_ctr[PC_FETCH_CYCLES] / frames, prof_ctr[PC_ONE_PRE] / frames, prof_ctr[PC_ONE_TAIL] / frames, prof_ctr[PC_BUNDLE] / frames,
+	log3ds("fetch (per frame): update_fetch %u calls over %u clocks | one-by-one steps %u before + %u after the fast path (first blocks done at once instead: %u, idle clocks done at once instead: %u in %u runs) | fast path %u times over %u clocks | fast path refused: past plfstop %u, ddf changed %u, dma off %u, not at unit start %u, scroll delay differs %u, plane count differs %u, short %u | flush_display shifts %u",
+		prof_ctr[PC_FETCH_CALLS] / frames, prof_ctr[PC_FETCH_CYCLES] / frames, prof_ctr[PC_ONE_PRE] / frames, prof_ctr[PC_ONE_TAIL] / frames, prof_ctr[PC_BUNDLE] / frames, prof_ctr[PC_IDLE_CLOCKS] / frames, prof_ctr[PC_IDLE_RUNS] / frames,
 		prof_ctr[PC_LONG] / frames, prof_ctr[PC_LONG_CYCLES] / frames, prof_ctr[PC_NO_PLFSTOP] / frames, prof_ctr[PC_NO_DDFCHG] / frames,
 		prof_ctr[PC_NO_DMA] / frames, prof_ctr[PC_NO_ALIGN] / frames, prof_ctr[PC_NO_DELAY] / frames, prof_ctr[PC_NO_NRPLANES] / frames, prof_ctr[PC_NO_COUNT] / frames, prof_ctr[PC_FLUSH] / frames);
 	log3ds("sprites/copper (per frame): decide_sprites past the early return %u | sprites recorded %u, attached %u | pixel loop iterations %u | copper loop steps (2 clocks each) %u, register writes %u",

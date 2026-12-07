@@ -846,6 +846,7 @@ addrbank cia_bank = {
 
 static void cia_wait (void)
 {
+    idleskip_access_count++;   /* every access of the 68k to a CIA waits (see idleskip.h) */
     if (!div10)
 	return;
     do_cycles(DIV10 - div10 + CYCLE_UNIT);

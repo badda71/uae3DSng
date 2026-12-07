@@ -28,8 +28,18 @@
  * values in memory (a word that an interrupt counts down: it is another value every frame) replaces its own entry, not the oldest one
  * (same_loop()), otherwise every chunk would try all of the stale entries of the same loop first.
  *
- * Not skipped: loops that read the position of the beam (VHPOSR, VPOSR), timers, the TOD or the ICR of the CIAs, the disk or the
- * joystick/pot registers, loops with a counter in memory or in registers (dbf), loops that write the chips and call routines far away.
+ * Waits for the beam (loops whose only reads of the custom chips are VPOSR/VHPOSR, byte, word or long, and that write nothing) are skipped in
+ * another way, because the registers of such a loop have the position of the beam in them, which is another one at the start of every chunk
+ * (see beam_chunk()): at the start of a chunk in the loop, one iteration is run for real and has to be the one the probe saw. The beam does
+ * not move for the 68k inside a chunk, so the iterations after it read the same and do the same, and are skipped (skip_beam()). The only
+ * thing that moves the time inside a chunk is the hack in custom_wget_1() for Kickstart 3 and 4 (a read of VHPOSR that gives the same value as
+ * the last one takes 1 unit of time): custom_beam_room() says how many such reads fit before the hpos changes (and 0 when the copper would
+ * have to be brought up to date differently by one of the reads), custom_beam_reads() does the time of the skipped ones.
+ *
+ * Not skipped: loops that read timers, the TOD or the ICR of the CIAs, the disk or the joystick/pot registers, loops with a counter in memory
+ * or in registers (dbf), loops that write the chips and call routines far away, loops that write anything (also memory) while they wait for
+ * the beam, loops that read VHPOSR twice per iteration, a wait for a value of the hpos (the registers are another ones at every chunk start, so
+ * the probe is not started).
  *
  * The CPU speed (7, 14, 28, 56 MHz): the core gives a chunk of n machine cycles n << speed CPU cycles (io_cycle_counter), every instruction
  * takes its CPU cycles off, and only at the end of the chunk the cycles that were used are turned back into machine cycles, rounded up
@@ -50,6 +60,7 @@ extern int mainMenu_CPU_speed;
 extern unsigned long currcycle, nextevent;
 
 idleskip_stats_t idleskip_stats;
+unsigned idleskip_access_count;
 
 #define IL_MAXB      24       /* instructions of one iteration */
 #define IL_MAXR      8        /* different reads of one iteration */
@@ -59,7 +70,7 @@ idleskip_stats_t idleskip_stats;
 #define IL_SAME      2        /* chunks in a row that start in the same state before the loop is looked at */
 #define IL_MAXBACKOFF 512     /* chunks between two probes at most, when the probes find nothing */
 
-enum { RD_MEM = 0, RD_CIA = 1, RD_CUSTOM = 2 };
+enum { RD_MEM = 0, RD_CIA = 1, RD_CUSTOM = 2, RD_BEAM = 3 };
 
 struct il_read  { unsigned addr, val; unsigned char size, kind; };
 struct il_write { unsigned addr, val; unsigned char size; };
@@ -74,6 +85,9 @@ struct il_entry
 	unsigned p;                            /* cycles of an iteration */
 	unsigned ncia;                         /* accesses to the CIA in an iteration (every one waits for the next CIA clock) */
 	unsigned nr, nw;
+	int beam;                              /* the loop reads VPOSR/VHPOSR (a wait for the beam): see beam_chunk() */
+	unsigned n006;                         /* reads of VHPOSR in an iteration (the hack of custom_wget_1() makes every repeated one take 1 unit of time) */
+	unsigned nacc;                         /* accesses to custom chip registers in an iteration */
 	struct il_read r[IL_MAXR];
 	struct il_write w[FAMEC_PROBE_MAXW];
 	unsigned code_addr, code_len;
@@ -139,8 +153,18 @@ static int same_regs (const M68K_CONTEXT *c, const unsigned *d)
 static int same_loop (const struct il_entry *a, const struct il_entry *b)
 {
 	unsigned i, j;
-	if (!a->valid || a->nb != b->nb || a->p != b->p)
+	if (!a->valid || a->nb != b->nb || a->p != b->p || a->beam != b->beam)
 		return 0;
+	if (a->beam)
+	{
+		/* the registers of such a loop have the value of the beam in them: it is the same loop when the instructions are */
+		if (a->code_addr != b->code_addr || a->code_len != b->code_len || memcmp (a->code, b->code, a->code_len) != 0)
+			return 0;
+		for (i = 0; i < b->nb; i++)
+			if (a->bpc[i] != b->bpc[i])
+				return 0;
+		return 1;
+	}
 	for (i = 0; i < b->nb; i++)
 	{
 		for (j = 0; j < a->nb; j++)
@@ -164,22 +188,25 @@ static int irq_pending (const M68K_CONTEXT *c)
 }
 
 
-/* Does the loop of this entry go on the way it did? Then skip as many iterations as fit in the time of the chunk that is left, and run the
- * rest. cycles is the chunk (machine cycles), used the CPU cycles of it that are already done (the probe). Returns 0 when nothing was done
- * (the caller runs the chunk). */
-static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned used)
+/* The rest of a chunk of cycles machine cycles of which the CPU has done used CPU cycles (the time is not in cycles_counter: it is cc0 there) */
+static void run_rest (M68K_CONTEXT *c, unsigned cc0, unsigned cycles, unsigned used)
 {
-	unsigned i, k, left;
-	unsigned long dist;
-	int waits;
+	int left = (int) ((cycles << mainMenu_CPU_speed) - used);
 
-	DG (dg.tries++);
-	left = (cycles << mainMenu_CPU_speed) - used;
-	if ((int) left < 2)
-	{
-		DG (dg.no_time++);
-		return 0;
-	}
+	c->cycles_counter = cc0;
+	if (left > 0)
+		m68k_emulate_ex (cycles, left);
+	else
+		c->cycles_counter = cc0 + cycles - (left >> mainMenu_CPU_speed);   /* what finish_emulate() adds */
+}
+
+
+/* Are the code and the reads of this entry as they were when it was probed? (what a beam read gives is not looked at: it is another value
+ * every time) */
+static int recheck (struct il_entry *e)
+{
+	unsigned i;
+
 	if (memcmp (famec_code_ptr (e->code_addr), e->code, e->code_len) != 0)
 	{
 		e->valid = 0;
@@ -215,6 +242,8 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 				goto changed;
 			}
 			break;
+		case RD_BEAM:
+			break;
 		default:
 			now = custom_idle_peek (rd->addr);
 			if (now != (int) rd->val)
@@ -225,6 +254,130 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 			break;
 		}
 	}
+	return 1;
+
+changed:
+	idleskip_stats.reval_fail++;
+	return 0;
+}
+
+
+/* The loop of a beam entry: the CPU is in the state it was in at the start of an iteration, which was run (used CPU cycles of the chunk
+ * are used up), and everything it did was what the probe saw. The beam does not move for the 68k inside a chunk (see custom_beam_room()),
+ * so the next iterations read the same as this one and do the same. Skips as many as fit; returns 0 when none (the caller runs the rest). */
+static int skip_beam (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned used)
+{
+	unsigned left, k, room;
+
+	left = (cycles << mainMenu_CPU_speed) - used;
+	if ((int) left < 2)
+		return 0;
+	k = (left - 1) / e->p;
+	room = custom_beam_room ();
+	if (room == 0)
+	{
+		DG (dg.no_room++);
+		return 0;
+	}
+	if (e->n006 && k > room / e->n006)
+		k = room / e->n006;       /* after this many reads the hpos is another one: the next ones are run */
+	if (k == 0)
+	{
+		DG (dg.no_k++);
+		return 0;
+	}
+	custom_beam_reads (k * e->n006);
+
+	idleskip_stats.skips++;
+	idleskip_stats.iterations += k;
+	idleskip_stats.cycles += k * e->p;
+	DG (e->skips++);
+
+	PROF_LEAVE (iskip_pv);
+	m68k_emulate_ex (cycles, left - k * e->p);
+	e->stamp = ++stamp_counter;
+	return 1;
+}
+
+
+/* A beam entry at the start of a chunk, with the CPU at boundary b of the iteration (the PC is that of the entry, the registers are not looked
+ * at: they have the beam in them, and that is another one every line). One iteration is run for real, instruction by instruction like in the
+ * probe, and it has to be the one the probe saw: the same PCs, the same CPU cycles, the same accesses to the custom chips (counted: no
+ * others, and no CIA at all), the CPU in the same state at the end as at the start, and no event or exception. That is what the next
+ * iterations do too: they start in the same state and read the same (nothing else changes inside the chunk, and the iteration writes
+ * nothing). Everything is run for real, so what is left over of the chunk is run in any case. Returns 0 if nothing was run. */
+static int beam_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned b)
+{
+	unsigned cc0 = c->cycles_counter, n = 0, used = 0, budget = cycles << mainMenu_CPU_speed;
+	unsigned long cur0 = currcycle, ne0 = nextevent;
+	unsigned sp0 = famec_special_count, rel0 = famec_release_count, acc0 = idleskip_access_count;
+	unsigned s_regs[16];
+	unsigned short s_sr = c->sr;
+	int ok = 0, released = 0;
+
+	if (budget < 2 * e->p + 1)
+	{
+		DG (dg.no_k++);
+		return 0;                 /* not even one more iteration besides the one that would be run */
+	}
+	DG (dg.beam_runs++);
+	PROF_LEAVE (iskip_pv);
+	get_regs (c, s_regs);
+	while (n < e->nb)
+	{
+		unsigned want = e->bpc[(b + n + 1) % e->nb];
+		m68k_emulate_ex (0, 1);
+		c->cycles_counter = cc0;
+		n++;
+		if (famec_release_count != rel0)
+		{
+			unsigned op = (unsigned) -c->io_cycle_counter;
+			unsigned sh = mainMenu_CPU_speed;
+			c->cycles_counter = cc0 + cycles - ((budget - used) >> sh) + ((op + (1u << sh) - 1) >> sh);
+			released = 1;
+			break;
+		}
+		used += 1 - c->io_cycle_counter;
+		if (famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c) || c->pc != want)
+			break;
+		if (n == e->nb && c->sr == s_sr && same_regs (c, s_regs))
+			ok = 1;
+	}
+	if (ok && used == e->p && idleskip_access_count - acc0 == e->nacc && nextevent == ne0 && currcycle - cur0 <= e->n006)
+	{
+		PROF_ENTER (iskip_pv, PZ_ISKIP);
+		if (skip_beam (e, c, cycles, used))
+			return 1;
+		PROF_LEAVE (iskip_pv);
+	}
+	else
+		DG (dg.beam_fail++);
+	if (!released)
+		run_rest (c, cc0, cycles, used);
+	return 1;
+}
+
+
+/* Does the loop of this entry go on the way it did? Then skip as many iterations as fit in the time of the chunk that is left, and run the
+ * rest. cycles is the chunk (machine cycles), used the CPU cycles of it that are already done (the probe), b the boundary of the iteration
+ * where the CPU is, or -1 when it is at the start of the iteration after the probe. Returns 0 when nothing was done (the caller runs the chunk). */
+static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned used, int b)
+{
+	unsigned i, k, left;
+	unsigned long dist;
+	int waits;
+
+	DG (dg.tries++);
+	left = (cycles << mainMenu_CPU_speed) - used;
+	if ((int) left < 2)
+	{
+		DG (dg.no_time++);
+		return 0;
+	}
+	if (!recheck (e))
+		return 0;
+	if (e->beam)
+		return b < 0 ? skip_beam (e, c, cycles, used) : beam_chunk (e, c, cycles, (unsigned) b);
 
 	/* whole iterations, so that between 1 cycle and an iteration is left for the part that is run */
 	k = (left - 1) / e->p;
@@ -264,10 +417,6 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 	m68k_emulate_ex (cycles, left - k * e->p);
 	e->stamp = ++stamp_counter;
 	return 1;
-
-changed:
-	idleskip_stats.reval_fail++;
-	return 0;
 }
 
 
@@ -277,7 +426,8 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 {
 	const famec_probe_t *pr = &famec_probe;
 	unsigned i, j, lo, hi;
-	int cia_reads = 0, custom_reads = 0;
+	int cia_reads = 0, custom_reads = 0, beam_reads = 0;
+	unsigned n006 = 0, nacc = 0;
 
 	if (p == 0 || pr->nr > FAMEC_PROBE_MAXR || pr->nw > FAMEC_PROBE_MAXW)
 		return 0;
@@ -302,12 +452,23 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 			rd.kind = RD_CIA;
 			cia_reads++;
 		}
+		else if (rd.addr >= 0xDFF004 && rd.addr < 0xDFF008 && (rd.size == 1 || (rd.size == 2 && !(rd.addr & 1))))
+		{
+			/* VPOSR or VHPOSR (a long read is two word reads) */
+			rd.kind = RD_BEAM;
+			beam_reads++;
+			custom_reads++;
+			nacc++;
+			if ((rd.addr & ~1u) == 0xDFF006)
+				n006++;
+		}
 		else if (rd.size == 1 && rd.addr >= 0xDFF000 && rd.addr < 0xE00000)
 		{
 			if (custom_idle_peek (rd.addr) != (int) rd.val)
 				return 0;
 			rd.kind = RD_CUSTOM;
 			custom_reads++;
+			nacc++;
 		}
 		else
 			return 0;
@@ -317,7 +478,7 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 				break;
 		if (j < e->nr)
 		{
-			if (e->r[j].val != rd.val)
+			if (e->r[j].val != rd.val && rd.kind != RD_BEAM)
 				return 0;      /* the same place gave two values in one iteration */
 			continue;
 		}
@@ -341,6 +502,13 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 	if (!cia_reads && currcycle != cur0)
 		return 0;
 	e->ncia = cia_reads;
+	/* a wait for the beam: nothing is written (every iteration would write what the beam was), and the VHPOSR reads (the hack of custom_wget_1(): a
+	 * repeated read of the same value takes time) are one per iteration at most, or the probe would have seen it */
+	if (beam_reads && (pr->nw || n006 > 1))
+		return 0;
+	e->beam = beam_reads > 0;
+	e->n006 = n006;
+	e->nacc = nacc;
 
 	e->nw = pr->nw;
 	for (i = 0; i < pr->nw; i++)
@@ -374,19 +542,6 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 	e->nb = n;
 	e->p = p;
 	return 1;
-}
-
-
-/* The rest of a chunk of cycles machine cycles of which the CPU has done used CPU cycles (the time is not in cycles_counter: it is cc0 there) */
-static void run_rest (M68K_CONTEXT *c, unsigned cc0, unsigned cycles, unsigned used)
-{
-	int left = (int) ((cycles << mainMenu_CPU_speed) - used);
-
-	c->cycles_counter = cc0;
-	if (left > 0)
-		m68k_emulate_ex (cycles, left);
-	else
-		c->cycles_counter = cc0 + cycles - (left >> mainMenu_CPU_speed);   /* what finish_emulate() adds */
 }
 
 
@@ -469,7 +624,7 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 		if (used < budget)
 		{
 			PROF_ENTER (iskip_pv, PZ_ISKIP);
-			if (try_skip (old, c, cycles, used))
+			if (try_skip (old, c, cycles, used, -1))
 				return;
 			PROF_LEAVE (iskip_pv);
 		}
@@ -515,9 +670,9 @@ void idleskip_emulate (unsigned cycles)
 		if (!e->valid)
 			continue;
 		for (b = 0; b < e->nb; b++)
-			if (e->bpc[b] == c->pc && e->bsr[b] == c->sr && same_regs (c, e->bregs[b]))
+			if (e->bpc[b] == c->pc && (e->beam || (e->bsr[b] == c->sr && same_regs (c, e->bregs[b]))))
 				break;
-		if (b < e->nb && try_skip (e, c, cycles, 0))
+		if (b < e->nb && try_skip (e, c, cycles, 0, (int) b))
 			return;
 	}
 
@@ -550,6 +705,7 @@ void idleskip_diag_collect (idleskip_diag_t *out)
 	{
 		const struct il_entry *e = &entries[i];
 		dg.ent[i].valid = e->valid;
+		dg.ent[i].beam = e->beam;
 		dg.ent[i].pc = e->bpc[0];
 		dg.ent[i].code = e->code_addr;
 		dg.ent[i].p = e->p;
