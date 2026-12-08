@@ -27,6 +27,18 @@ extern idleskip_stats_t idleskip_stats;
 #ifdef DIAG3DS
 /* More about the loops and why a known loop is not skipped (diagnostics builds only: the `idleskip:` lines of the log, sdlgfx.cpp) */
 typedef struct { unsigned pc, addr, rec, now, size; } idleskip_fail_t;
+
+/* Why a probed loop was not accepted: the first four, the CPU did not come back to the state it started in; the others, it did, but the loop cannot be
+ * skipped. The log has per reason how often it happened in the 5 s and the last time: PC of the loop, address, size, value (what these are depends on
+ * the reason, idleskip_rej_name[] says) */
+enum
+{
+	IR_LEN, IR_BAD, IR_EXC, IR_IRQ,
+	IR_SIZE, IR_TIME, IR_READ, IR_CIA, IR_CUSTOM, IR_TWO, IR_NR, IR_SELF, IR_MIX, IR_NOTIME, IR_BEAMW, IR_CODE,
+	IR_COUNT
+};
+typedef struct { unsigned n, pc, addr, size, val; } idleskip_rej_t;
+extern const char *const idleskip_rej_name[IR_COUNT];
 typedef struct
 {
 	unsigned tries;                          /* try_skip calls (a known loop was found at the start of a chunk, or just probed) */
@@ -35,6 +47,7 @@ typedef struct
 	unsigned repl;                           /* probes that found a loop that was known and took its place (the values it reads were other ones) */
 	unsigned f_code, f_mem, f_peek, f_cia, f_custom;   /* ... where the re-check failed: the code changed, memory read gave another value (f_peek: it could not be read as plain memory), CIA, custom register */
 	idleskip_fail_t last_mem, last_cia, last_custom;   /* the last failure of each kind: PC of the loop, address, value when it was probed, value now */
+	idleskip_rej_t rej[IR_COUNT];            /* loops that were probed and not accepted, by reason (counts since the last report) */
 	struct { int valid, beam; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
 } idleskip_diag_t;
 /* copies the counters and clears them */

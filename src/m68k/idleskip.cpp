@@ -8,8 +8,8 @@
  * hardware event, a hundred to a few hundred 68k cycles). When the registers are the same at the start of three chunks in a row and the PC
  * stays in a small area, the next instructions are run one by one ("probe"), with all memory accesses noted (famec_probe_begin()), until
  * the CPU is again in exactly the same state as at the start: registers, PC and SR. That is one iteration. The loop is only accepted if
- *   - no exception or interrupt was taken, and nothing but plain memory, CIA port registers (PRA/PRB, byte reads) and the registers
- *     DMACONR, INTENAR and INTREQR (byte reads) was read, and nothing but plain memory was written,
+ *   - no exception or interrupt was taken, and nothing but plain memory, CIA port registers (PRA/PRB, byte reads), the ICR of the CIAs
+ *     (byte reads, found 0) and the registers DMACONR, INTENAR and INTREQR (byte reads) was read, and nothing but plain memory was written,
  *   - the iteration did not write into its own code and did not change any memory it had read (so the next iteration reads the same),
  *   - the hardware events did not run in it (the only thing that moves the time inside a chunk are the waits of the CIA accesses),
  *   - it is small: at most 24 instructions in less than 128 bytes of code, at most 8 different reads and 8 writes.
@@ -28,6 +28,14 @@
  * values in memory (a word that an interrupt counts down: it is another value every frame) replaces its own entry, not the oldest one
  * (same_loop()), otherwise every chunk would try all of the stale entries of the same loop first.
  *
+ * The ICR of a CIA (a wait for a timer: `btst #0,$bfdd00 / beq.s`): a read clears it, so a read that finds flags is not the same as the next
+ * one, and such a read is never skipped (cia_idle_peek() gives -1 for an ICR that is not 0: the probe does not accept the loop, and the re-check
+ * of a known loop fails, so the iteration that finds the flag is run for real). A read that finds it 0 changes nothing: it clears what is 0 and
+ * raises no interrupt (ReadCIA, RethinkICR). The flags are only set at events: a timer that runs out (ev_cia: CIA_update() flags an underflow
+ * only at the time of that event), the TOD and the keyboard (at the event of the line), the index of the disk. Nothing is skipped over an event
+ * (the k are limited so that the time stays before nextevent), so all the reads of the skipped iterations find the ICR 0, as they do without
+ * skipping. The waits of the CIA accesses are done like for PRA/PRB (cia_idle_waits()).
+ *
  * Waits for the beam (loops whose only reads of the custom chips are VPOSR/VHPOSR, byte, word or long, and that write nothing) are skipped in
  * another way, because the registers of such a loop have the position of the beam in them, which is another one at the start of every chunk
  * (see beam_chunk()): at the start of a chunk in the loop, one iteration is run for real and has to be the one the probe saw. The beam does
@@ -36,10 +44,10 @@
  * the last one takes 1 unit of time): custom_beam_room() says how many such reads fit before the hpos changes (and 0 when the copper would
  * have to be brought up to date differently by one of the reads), custom_beam_reads() does the time of the skipped ones.
  *
- * Not skipped: loops that read timers, the TOD or the ICR of the CIAs, the disk or the joystick/pot registers, loops with a counter in memory
- * or in registers (dbf), loops that write the chips and call routines far away, loops that write anything (also memory) while they wait for
- * the beam, loops that read VHPOSR twice per iteration, a wait for a value of the hpos (the registers are another ones at every chunk start, so
- * the probe is not started).
+ * Not skipped: loops that read timers or the TOD of the CIAs, an ICR that is not 0, the disk or the joystick/pot registers, loops with a
+ * counter in memory or in registers (dbf), loops that write the chips and call routines far away, loops that write anything (also memory) while
+ * they wait for the beam, loops that read VHPOSR twice per iteration, a wait for a value of the hpos (the registers are another ones at every
+ * chunk start, so the probe is not started).
  *
  * The CPU speed (7, 14, 28, 56 MHz): the core gives a chunk of n machine cycles n << speed CPU cycles (io_cycle_counter), every instruction
  * takes its CPU cycles off, and only at the end of the chunk the cycles that were used are turned back into machine cycles, rounded up
@@ -119,8 +127,38 @@ static void diag_fail (struct il_entry *e, const struct il_read *rd, unsigned no
 	f->pc = e->bpc[0]; f->addr = rd->addr; f->rec = rd->val; f->now = now; f->size = rd->size;
 	e->fails++;
 }
+
+const char *const idleskip_rej_name[IR_COUNT] =
+{
+	"probe: more than 24 instructions, or the time of the chunk ran out",       /* addr: PC of the last instruction, size: instructions, value: CPU cycles */
+	"probe: a write to a chip register or to memory that is not plain",         /* (same) */
+	"probe: an exception or interrupt was taken",
+	"probe: an interrupt is pending or the CPU is halted",
+	"too many reads or writes (addr: reads, size: writes, value: CPU cycles)",
+	"an event ran inside the iteration",
+	"a read that is not skipped over (a word of a CIA, a custom register that is not one of the few, a chip that is neither)",
+	"a read of a CIA register that is not PRA, PRB or an ICR that is 0, or it gave another value than in the probe",
+	"a read of a custom register that gave another value than in the probe",
+	"the same place gave two values in one iteration (an ICR that was not 0, a counter)",
+	"more than 8 different reads",
+	"its own writes change what it reads",
+	"reads of the custom chips and of the CIAs in one iteration",
+	"reads of the custom chips and the time moved (addr: CPU cycles)",
+	"a wait for the beam that writes or reads VHPOSR twice",
+	"the code is too long, crosses a 64K page or is written by the loop",
+};
+
+/* a loop that was not accepted: counts the reason and keeps the last one. Returns 0 */
+static int rej (int kind, const struct il_entry *e, unsigned addr, unsigned size, unsigned val)
+{
+	idleskip_rej_t *r = &dg.rej[kind];
+	r->n++; r->pc = e->bpc[0]; r->addr = addr; r->size = size; r->val = val;
+	return 0;
+}
+#define REJ(kind, addr, size, val) return rej (kind, e, addr, size, val)
 #else
 #define DG(x) ((void) 0)
+#define REJ(kind, addr, size, val) return 0
 #endif
 
 static struct
@@ -452,11 +490,11 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 	unsigned n006 = 0, nacc = 0;
 
 	if (p == 0 || pr->nr > FAMEC_PROBE_MAXR || pr->nw > FAMEC_PROBE_MAXW)
-		return 0;
+		REJ (IR_SIZE, pr->nr, pr->nw, p);
 
 	/* the time: the iteration did not run events (they would have changed nextevent, or run past it), only the waits of the CIA moved currcycle */
 	if (nextevent != ne0 || currcycle - cur0 >= ne0 - cur0)
-		return 0;
+		REJ (IR_TIME, 0, 0, 0);
 
 	e->nr = 0;
 	for (i = 0; i < pr->nr; i++)
@@ -470,7 +508,7 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 		else if (rd.size == 1 && rd.addr >= 0xBF0000 && rd.addr < 0xC00000)
 		{
 			if (cia_idle_peek (rd.addr) != (int) rd.val)
-				return 0;
+				REJ (IR_CIA, rd.addr, rd.size, rd.val);
 			rd.kind = RD_CIA;
 			cia_reads++;
 		}
@@ -487,13 +525,13 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 		else if (rd.size == 1 && rd.addr >= 0xDFF000 && rd.addr < 0xE00000)
 		{
 			if (custom_idle_peek (rd.addr) != (int) rd.val)
-				return 0;
+				REJ (IR_CUSTOM, rd.addr, rd.size, rd.val);
 			rd.kind = RD_CUSTOM;
 			custom_reads++;
 			nacc++;
 		}
 		else
-			return 0;
+			REJ (IR_READ, rd.addr, rd.size, rd.val);
 
 		for (j = 0; j < e->nr; j++)
 			if (e->r[j].addr == rd.addr && e->r[j].size == rd.size && e->r[j].kind == rd.kind)
@@ -501,11 +539,11 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 		if (j < e->nr)
 		{
 			if (e->r[j].val != rd.val && rd.kind != RD_BEAM)
-				return 0;      /* the same place gave two values in one iteration */
+				REJ (IR_TWO, rd.addr, rd.size, rd.val);      /* the same place gave two values in one iteration */
 			continue;
 		}
 		if (e->nr >= IL_MAXR)
-			return 0;
+			REJ (IR_NR, rd.addr, rd.size, rd.val);
 		e->r[e->nr++] = rd;
 	}
 
@@ -514,20 +552,20 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 	{
 		unsigned v;
 		if (e->r[j].kind == RD_MEM && (!famec_peek (e->r[j].addr, e->r[j].size, &v) || v != e->r[j].val))
-			return 0;
+			REJ (IR_SELF, e->r[j].addr, e->r[j].size, e->r[j].val);
 	}
 
 	/* the waits of the CIA are the only thing that moves the time inside a chunk; the custom registers are only read while the time stands
 	 * still (the copper catches up with the CPU when it reads them) */
 	if (custom_reads && cia_reads)
-		return 0;
+		REJ (IR_MIX, 0, custom_reads, cia_reads);
 	if (!cia_reads && currcycle != cur0)
-		return 0;
+		REJ (IR_NOTIME, (unsigned) (currcycle - cur0), 0, 0);
 	e->ncia = cia_reads;
 	/* a wait for the beam: nothing is written (every iteration would write what the beam was), and the VHPOSR reads (the hack of custom_wget_1(): a
 	 * repeated read of the same value takes time) are one per iteration at most, or the probe would have seen it */
 	if (beam_reads && (pr->nw || n006 > 1))
-		return 0;
+		REJ (IR_BEAMW, n006, pr->nw, 0);
 	e->beam = beam_reads > 0;
 	e->n006 = n006;
 	e->nacc = nacc;
@@ -550,13 +588,13 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 			hi = e->bpc[i];
 	}
 	if ((hi & 0xFFFF) > 0xFFFF - 10)
-		return 0;
+		REJ (IR_CODE, lo, hi - lo, 0);
 	hi += 10;
 	if (hi - lo > IL_MAXCODE)
-		return 0;
+		REJ (IR_CODE, lo, hi - lo, 0);
 	for (i = 0; i < e->nw; i++)
 		if (e->w[i].addr < hi && e->w[i].addr + e->w[i].size > lo)
-			return 0;          /* writes into its own code */
+			REJ (IR_CODE, lo, hi - lo, e->w[i].addr);          /* writes into its own code */
 	e->code_addr = lo;
 	e->code_len = (hi - lo + 1) & ~1u;
 	memcpy (e->code, famec_code_ptr (lo), e->code_len);
@@ -613,6 +651,11 @@ static void probe (M68K_CONTEXT *c, unsigned cycles)
 		}
 	}
 	famec_probe_end ();
+#ifdef DIAG3DS
+	if (!ok && !released)
+		rej (famec_probe.bad ? IR_BAD : famec_special_count != sp0 ? IR_EXC : ((c->execinfo & 0x80) || irq_pending (c)) ? IR_IRQ : IR_LEN,
+			e, e->bpc[n - 1], n, used);
+#endif
 
 	if (ok && analyze (e, n, used, cur0, ne0))
 	{

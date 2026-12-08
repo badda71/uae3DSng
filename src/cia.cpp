@@ -903,20 +903,32 @@ int cia_idle_div10 (void)
     return div10;
 }
 
-/* What a byte read of a CIA port register (PRA, PRB) returns, without the wait and without anything else a read does; -1 for the other registers */
+/* What a byte read of register r of CIA A (a is 1) or CIA B (a is 0) returns, for the registers a skipped loop may read, without anything else a
+ * read does: the port registers PRA and PRB, and the ICR when it is 0. A read of the ICR clears it, but one that finds it 0 changes nothing
+ * (ReadCIA clears what is 0, RethinkICR raises no interrupt for it), and the flags are only set at events (a timer that runs out, the TOD, the
+ * keyboard, the index of the disk), and nothing is skipped over an event: so all the reads of a skipped loop find it 0. An ICR that is not 0
+ * gives -1: that read clears it and the next one gives something else. */
+static int cia_idle_reg (int a, int r)
+{
+    if (r == 13)
+	return (a ? ciaaicr : ciabicr) ? -1 : 0;
+    return a ? ReadCIAA (r) : ReadCIAB (r);
+}
+
+/* What a byte read of a CIA register returns (see cia_idle_reg) without the wait; -1 for the registers that are not skipped over */
 int cia_idle_peek (unsigned addr)
 {
     int r = (addr & 0xf00) >> 8;
-    if (r > 1)
+    if (r > 1 && r != 13)
 	return -1;
     switch ((addr >> 12) & 3)
     {
 	case 0:
-	    return (addr & 1) ? ReadCIAA (r) : ReadCIAB (r);
+	    return cia_idle_reg ((addr & 1) != 0, r);
 	case 1:
-	    return (addr & 1) ? 0xff : ReadCIAB (r);
+	    return (addr & 1) ? 0xff : cia_idle_reg (0, r);
 	case 2:
-	    return (addr & 1) ? ReadCIAA (r) : 0xff;
+	    return (addr & 1) ? cia_idle_reg (1, r) : 0xff;
     }
     return 0xff;
 }

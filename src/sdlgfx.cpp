@@ -243,6 +243,10 @@ void flush_block ()
 							d.last_mem.pc, d.last_mem.size, d.last_mem.addr, d.last_mem.rec, d.last_mem.now,
 							d.last_cia.pc, d.last_cia.size, d.last_cia.addr, d.last_cia.rec, d.last_cia.now,
 							d.last_custom.pc, d.last_custom.size, d.last_custom.addr, d.last_custom.rec, d.last_custom.now);
+						for (i = 0; i < IR_COUNT; i++)   /* the loops that were probed and not accepted, by reason (not per frame: probes are rare) */
+							if (d.rej[i].n)
+								write_log("idleskip probes not accepted, %u in the 5 s: %s | the last: loop PC %06x, address %06x, size %u, value %x\n",
+									d.rej[i].n, idleskip_rej_name[i], d.rej[i].pc, d.rej[i].addr, d.rej[i].size, d.rej[i].val);
 						for (i = 0; i < 4; i++)
 							if (d.ent[i].valid)
 								write_log("idleskip loop %u: PC %06x, code from %06x, %u CPU cycles, %u instructions, %u reads (%u CIA), %u writes%s | per frame: skips %u, failed re-checks %u\n",
