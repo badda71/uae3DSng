@@ -9,7 +9,8 @@
  * stays in a small area, the next instructions are run one by one ("probe"), with all memory accesses noted (famec_probe_begin()), until
  * the CPU is again in exactly the same state as at the start: registers, PC and SR. That is one iteration. The loop is only accepted if
  *   - no exception or interrupt was taken, and nothing but plain memory, CIA port registers (PRA/PRB, byte reads), the ICR of the CIAs
- *     (byte reads, found 0) and the registers DMACONR, INTENAR and INTREQR (byte reads) was read, and nothing but plain memory was written,
+ *     (byte reads, found 0) and the registers DMACONR, INTENAR and INTREQR (byte or word reads) was read, and nothing but plain memory was
+ *     written,
  *   - the iteration did not write into its own code and did not change any memory it had read (so the next iteration reads the same),
  *   - the hardware events did not run in it (the only thing that moves the time inside a chunk are the waits of the CIA accesses),
  *   - it is small: at most 24 instructions in less than 128 bytes of code, at most 8 different reads and 8 writes.
@@ -36,6 +37,14 @@
  * (the k are limited so that the time stays before nextevent), so all the reads of the skipped iterations find the ICR 0, as they do without
  * skipping. The waits of the CIA accesses are done like for PRA/PRB (cia_idle_waits()).
  *
+ * Word reads of DMACONR, INTENAR and INTREQR (`move.w $1e(a6),d0 / and.w d1,d0 / beq.s`: the usual wait for the vertical blank interrupt)
+ * differ from byte reads in one thing: they bring the copper up to date to the hpos of the 68k first (custom_wget(), sync_copper_with_cpu():
+ * the copper does what it had to do until now, a copper interrupt - a write to INTREQ - is one of the things), a byte read does not. The
+ * time stands still for the 68k inside a chunk, so the hpos is the same for all the reads of it, and only the first read does something;
+ * that is why such a loop is not skipped from the start of the chunk. One iteration is run for real first (word_chunk()), and what the
+ * registers give is looked at after it. After it the reads of the iterations that are skipped bring the copper up to date for the same
+ * hpos again, which does nothing (custom_word_idle(): 0 when the copper event would be taken off and scheduled again).
+ *
  * Waits for the beam (loops whose only reads of the custom chips are VPOSR/VHPOSR, byte, word or long, and that write nothing) are skipped in
  * another way, because the registers of such a loop have the position of the beam in them, which is another one at the start of every chunk
  * (see beam_chunk()): at the start of a chunk in the loop, one iteration is run for real and has to be the one the probe saw. The beam does
@@ -44,7 +53,8 @@
  * the last one takes 1 unit of time): custom_beam_room() says how many such reads fit before the hpos changes (and 0 when the copper would
  * have to be brought up to date differently by one of the reads), custom_beam_reads() does the time of the skipped ones.
  *
- * Not skipped: loops that read timers or the TOD of the CIAs, an ICR that is not 0, the disk or the joystick/pot registers, loops with a
+ * Not skipped: loops that read timers or the TOD of the CIAs, an ICR that is not 0, the disk or the joystick/pot registers, other registers
+ * of the custom chips than the five of the last paragraphs, a wait for the beam that also reads one of the other three, loops with a
  * counter in memory or in registers (dbf), loops that write the chips and call routines far away, loops that write anything (also memory) while
  * they wait for the beam, loops that read VHPOSR twice per iteration, a wait for a value of the hpos (the registers are another ones at every
  * chunk start, so the probe is not started).
@@ -96,6 +106,7 @@ struct il_entry
 	int beam;                              /* the loop reads VPOSR/VHPOSR (a wait for the beam): see beam_chunk() */
 	unsigned n006;                         /* reads of VHPOSR in an iteration (the hack of custom_wget_1() makes every repeated one take 1 unit of time) */
 	unsigned nacc;                         /* accesses to custom chip registers in an iteration */
+	unsigned wsync;                        /* word reads of DMACONR (bit 0), INTENAR (1), INTREQR (2): they bring the copper up to date (word_chunk()) */
 	struct il_read r[IL_MAXR];
 	struct il_write w[FAMEC_PROBE_MAXW];
 	unsigned code_addr, code_len;
@@ -136,7 +147,7 @@ const char *const idleskip_rej_name[IR_COUNT] =
 	"probe: an interrupt is pending or the CPU is halted",
 	"too many reads or writes (addr: reads, size: writes, value: CPU cycles)",
 	"an event ran inside the iteration",
-	"a read that is not skipped over (a word of a CIA, a custom register that is not one of the few, a chip that is neither)",
+	"a read that is not skipped over (a word of a CIA, a custom register that is not DMACONR, INTENAR or INTREQR, a chip that is neither)",
 	"a read of a CIA register that is not PRA, PRB or an ICR that is 0, or it gave another value than in the probe",
 	"a read of a custom register that gave another value than in the probe",
 	"the same place gave two values in one iteration (an ICR that was not 0, a counter)",
@@ -144,7 +155,7 @@ const char *const idleskip_rej_name[IR_COUNT] =
 	"its own writes change what it reads",
 	"reads of the custom chips and of the CIAs in one iteration",
 	"reads of the custom chips and the time moved (addr: CPU cycles)",
-	"a wait for the beam that writes or reads VHPOSR twice",
+	"a wait for the beam that writes, reads VHPOSR twice or reads DMACONR, INTENAR or INTREQR as a word",
 	"the code is too long, crosses a 64K page or is written by the loop",
 };
 
@@ -242,8 +253,9 @@ static void run_rest (M68K_CONTEXT *c, unsigned cc0, unsigned cycles, unsigned u
 
 
 /* Are the code and the reads of this entry as they were when it was probed? (what a beam read gives is not looked at: it is another value
- * every time) */
-static int recheck (struct il_entry *e)
+ * every time; with custom = 0 the custom registers are not looked at either: the word reads of word_chunk() bring the copper up to date, and what
+ * they give is what it is after that) */
+static int recheck (struct il_entry *e, int custom)
 {
 	unsigned i;
 
@@ -285,7 +297,9 @@ static int recheck (struct il_entry *e)
 		case RD_BEAM:
 			break;
 		default:
-			now = custom_idle_peek (rd->addr);
+			if (!custom)
+				break;
+			now = custom_idle_peek (rd->addr, rd->size);
 			if (now != (int) rd->val)
 			{
 				DG (diag_fail (e, rd, (unsigned) now, 2));
@@ -418,9 +432,84 @@ static int beam_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, uns
 }
 
 
+static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned used, int b);
+
+/* An entry that reads DMACONR, INTENAR or INTREQR as words (e->wsync), at the start of a chunk, with the CPU at boundary b of the iteration.
+ * A word read brings the copper up to date to the hpos of the 68k first (custom_wget(): the copper writes what it had to write until now, an
+ * INTREQ write of a copper interrupt can be one of them; a byte read does not do this). That is done by the first read of the chunk, and
+ * what it does and what the register then gives can not be looked at before the read, so one iteration is run for real, instruction by
+ * instruction like in the probe (the time stands still inside a chunk, so this is the same as the read of the first iteration without the
+ * skip; the core takes an interrupt that the read raised right after that instruction, it is not run with m68k_emulate_path() which does
+ * not). It has to be the iteration of the probe (the same PCs, CPU cycles and accesses, no event, no exception, no interrupt that would be
+ * taken) and has to end in the state it started in. Then the reads are looked at (try_skip(): what the registers give after the catch-up has
+ * to be what the probe read), and custom_word_idle() says that the reads of the iterations that are skipped bring the copper up to date
+ * for the same hpos once more, which does nothing. Everything is run for real, so what is left over of the chunk is run in any case.
+ * A loop that goes on the same way but reads other values after the catch-up (another bit of INTREQR is set) has its entry dropped: the
+ * chunk was run, so idleskip_emulate() would not get to the probe that makes the entry for the new values while the old one matches.
+ * Returns 0 if nothing was run. */
+static int word_chunk (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned b)
+{
+	unsigned cc0 = c->cycles_counter, budget = cycles << mainMenu_CPU_speed, used = 0, n, s_regs[16];
+	unsigned long ne0 = nextevent, cur0 = currcycle;
+	unsigned sp0 = famec_special_count, rel0 = famec_release_count, acc0 = idleskip_access_count;
+	unsigned short s_sr = c->sr;
+	int ok = 1;
+
+	if (budget < 2 * e->p + 1)
+	{
+		DG (dg.no_k++);
+		return 0;                 /* not even one more iteration besides the one that would be run */
+	}
+	DG (dg.word_runs++);
+	PROF_LEAVE (iskip_pv);
+	PROF_ENTER (bstep_pv, PZ_BSTEP);
+	get_regs (c, s_regs);
+	for (n = 0; n < e->nb; n++)
+	{
+		m68k_emulate_ex (0, 1);
+		c->cycles_counter = cc0;
+		if (famec_release_count != rel0)
+		{
+			/* the instruction ended the chunk (see probe()): the chunk ends here */
+			unsigned op = (unsigned) -c->io_cycle_counter;
+			unsigned sh = mainMenu_CPU_speed;
+			c->cycles_counter = cc0 + cycles - ((budget - used) >> sh) + ((op + (1u << sh) - 1) >> sh);
+			PROF_LEAVE (bstep_pv);
+			return 1;
+		}
+		used += 1 - c->io_cycle_counter;
+		if (famec_special_count != sp0 || (c->execinfo & 0x80 /* M68K_HALTED */) || irq_pending (c) || c->pc != e->bpc[(b + 1 + n) % e->nb])
+		{
+			ok = 0;
+			break;
+		}
+	}
+	PROF_LEAVE (bstep_pv);
+	if (ok && used == e->p && idleskip_access_count - acc0 == e->nacc && nextevent == ne0 && currcycle == cur0
+		&& c->sr == s_sr && same_regs (c, s_regs))
+	{
+		PROF_ENTER (iskip_pv, PZ_ISKIP);
+		if (!recheck (e, 1))
+		{
+			/* the loop goes on the same way but reads other values now (another bit of INTREQR is set): it is probed again, which makes
+			 * a new entry (this chunk was run for real, so the probe in idleskip_emulate() would never be reached while this entry matches) */
+			e->valid = 0;
+		}
+		else if (used < budget && try_skip (e, c, cycles, used, -2))
+			return 1;
+		PROF_LEAVE (iskip_pv);
+	}
+	else
+		DG (dg.word_fail++);
+	run_rest (c, cc0, cycles, used);
+	return 1;
+}
+
+
 /* Does the loop of this entry go on the way it did? Then skip as many iterations as fit in the time of the chunk that is left, and run the
  * rest. cycles is the chunk (machine cycles), used the CPU cycles of it that are already done (the probe), b the boundary of the iteration
- * where the CPU is, or -1 when it is at the start of the iteration after the probe. Returns 0 when nothing was done (the caller runs the chunk). */
+ * where the CPU is, or -1 when it is at the start of the iteration after the probe (-2: the same after word_chunk(), which has done the
+ * re-check). Returns 0 when nothing was done (the caller runs the chunk). */
 static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsigned used, int b)
 {
 	unsigned i, k, left;
@@ -434,8 +523,20 @@ static int try_skip (struct il_entry *e, M68K_CONTEXT *c, unsigned cycles, unsig
 		DG (dg.no_time++);
 		return 0;
 	}
-	if (!recheck (e))
+	if (e->wsync && b >= 0)
+	{
+		/* the code and the memory it reads (no CIA, see IR_MIX; the registers are looked at after the iteration), then one iteration for real */
+		if (!recheck (e, 0))
+			return 0;
+		return word_chunk (e, c, cycles, (unsigned) b);
+	}
+	if (b != -2 && !recheck (e, 1))
 		return 0;
+	if (e->wsync && !custom_word_idle (e->wsync))
+	{
+		DG (dg.no_room++);        /* the next read would bring the copper up to date again */
+		return 0;
+	}
 	if (e->beam)
 		return b < 0 ? skip_beam (e, c, cycles, used) : beam_chunk (e, c, cycles, (unsigned) b);
 
@@ -487,7 +588,7 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 	const famec_probe_t *pr = &famec_probe;
 	unsigned i, j, lo, hi;
 	int cia_reads = 0, custom_reads = 0, beam_reads = 0;
-	unsigned n006 = 0, nacc = 0;
+	unsigned n006 = 0, nacc = 0, wsync = 0;
 
 	if (p == 0 || pr->nr > FAMEC_PROBE_MAXR || pr->nw > FAMEC_PROBE_MAXW)
 		REJ (IR_SIZE, pr->nr, pr->nw, p);
@@ -522,13 +623,15 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 			if ((rd.addr & ~1u) == 0xDFF006)
 				n006++;
 		}
-		else if (rd.size == 1 && rd.addr >= 0xDFF000 && rd.addr < 0xE00000)
+		else if ((rd.size == 1 || (rd.size == 2 && !(rd.addr & 1))) && rd.addr >= 0xDFF000 && rd.addr < 0xE00000)
 		{
-			if (custom_idle_peek (rd.addr) != (int) rd.val)
+			if (custom_idle_peek (rd.addr, rd.size) != (int) rd.val)
 				REJ (IR_CUSTOM, rd.addr, rd.size, rd.val);
 			rd.kind = RD_CUSTOM;
 			custom_reads++;
 			nacc++;
+			if (rd.size == 2)
+				wsync |= (rd.addr & 0x1FE) == 0x002 ? 1 : (rd.addr & 0x1FE) == 0x01C ? 2 : 4;
 		}
 		else
 			REJ (IR_READ, rd.addr, rd.size, rd.val);
@@ -564,11 +667,12 @@ static int analyze (struct il_entry *e, unsigned n, unsigned p, unsigned long cu
 	e->ncia = cia_reads;
 	/* a wait for the beam: nothing is written (every iteration would write what the beam was), and the VHPOSR reads (the hack of custom_wget_1(): a
 	 * repeated read of the same value takes time) are one per iteration at most, or the probe would have seen it */
-	if (beam_reads && (pr->nw || n006 > 1))
-		REJ (IR_BEAMW, n006, pr->nw, 0);
+	if (beam_reads && (pr->nw || n006 > 1 || wsync))
+		REJ (IR_BEAMW, n006, pr->nw, wsync);
 	e->beam = beam_reads > 0;
 	e->n006 = n006;
 	e->nacc = nacc;
+	e->wsync = wsync;
 
 	e->nw = pr->nw;
 	for (i = 0; i < pr->nw; i++)
@@ -770,7 +874,7 @@ void idleskip_diag_collect (idleskip_diag_t *out)
 	{
 		const struct il_entry *e = &entries[i];
 		dg.ent[i].valid = e->valid;
-		dg.ent[i].beam = e->beam;
+		dg.ent[i].beam = e->beam ? 1 : e->wsync ? 2 : 0;
 		dg.ent[i].pc = e->bpc[0];
 		dg.ent[i].code = e->code_addr;
 		dg.ent[i].p = e->p;

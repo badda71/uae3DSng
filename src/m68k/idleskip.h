@@ -42,13 +42,14 @@ extern const char *const idleskip_rej_name[IR_COUNT];
 typedef struct
 {
 	unsigned tries;                          /* try_skip calls (a known loop was found at the start of a chunk, or just probed) */
-	unsigned beam_runs, beam_second, beam_fail, no_room;   /* beam waits: iterations run for real to look at them, of which needed a second one (the registers had the beam of the line before), of which did not come back to a state as the probe saw it, and skips not done because the copper would have to be synchronised again */
+	unsigned beam_runs, beam_second, beam_fail, no_room;   /* beam waits: iterations run for real to look at them, of which needed a second one (the registers had the beam of the line before), of which did not come back to a state as the probe saw it, and skips not done because the copper would have to be synchronised again (beam waits and word reads) */
+	unsigned word_runs, word_fail;           /* waits that read DMACONR, INTENAR or INTREQR as words: iterations run for real (the first read brings the copper up to date), of which did not come back to a state as the probe saw it */
 	unsigned no_time, no_dist, no_k;         /* ... that did nothing: less than 2 CPU cycles left, an event too near for the CIA waits, not one whole iteration left */
 	unsigned repl;                           /* probes that found a loop that was known and took its place (the values it reads were other ones) */
 	unsigned f_code, f_mem, f_peek, f_cia, f_custom;   /* ... where the re-check failed: the code changed, memory read gave another value (f_peek: it could not be read as plain memory), CIA, custom register */
 	idleskip_fail_t last_mem, last_cia, last_custom;   /* the last failure of each kind: PC of the loop, address, value when it was probed, value now */
 	idleskip_rej_t rej[IR_COUNT];            /* loops that were probed and not accepted, by reason (counts since the last report) */
-	struct { int valid, beam; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
+	struct { int valid, beam /* 1: waits for the beam, 2: reads DMACONR, INTENAR or INTREQR as words */; unsigned pc, code, p, nb, nr, ncia, nw, fails, skips; } ent[4];   /* the loops that are remembered (counts since the last report) */
 } idleskip_diag_t;
 /* copies the counters and clears them */
 void idleskip_diag_collect (idleskip_diag_t *out);
@@ -59,7 +60,7 @@ int  cia_idle_div10 (void);
 int  cia_idle_peek (unsigned addr);
 unsigned long cia_idle_clock (void);
 void cia_idle_waits (unsigned long n);
-int  custom_idle_peek (unsigned addr);
+int  custom_idle_peek (unsigned addr, unsigned size);
 
 /* Counts the accesses of the 68k to the custom chips and the CIAs (custom.cpp, cia.cpp): the loop of a beam wait is run for real once, and
  * this is how it is seen that it did the accesses that were noted when it was probed and no others */
@@ -72,6 +73,12 @@ extern unsigned idleskip_access_count;
  * reads of VHPOSR do (the time that the hack takes). */
 unsigned custom_beam_room (void);
 void custom_beam_reads (unsigned n);
+
+/* Reads of DMACONR (regs bit 0), INTENAR (bit 1) and INTREQR (bit 2) as words (custom.cpp): such a read brings the copper up to date to the hpos of
+ * the 68k first (a byte read does not), which does something the first time (the copper writes what it had to write until now) and nothing for
+ * the same hpos again. custom_word_idle(): after one such read in this chunk, is a repeated one nothing more than a read? (0: the copper
+ * event would be taken off and scheduled again) */
+int custom_word_idle (unsigned regs);
 
 #ifdef __cplusplus
 }

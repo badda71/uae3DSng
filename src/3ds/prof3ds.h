@@ -26,7 +26,7 @@
  *   v_log    log3ds_tick(): the deferred sync of the log file
  *   v_crash  crashdiag_frame(): the per-frame check of the Amiga's exec structures
  *   iskip    the bookkeeping of the wait-loop skip (idleskip.cpp): looking at the registers of every chunk, checking a known loop, doing the skip - without the 68k instructions it runs
- *   bstep    the real iterations of a wait for the beam (beam_chunk in idleskip.cpp): the 68k instructions run one at a time, without the register reads in them (custom)
+ *   bstep    the real iterations of a wait for the beam or for DMACONR/INTENAR/INTREQR read as words (beam_chunk and word_chunk in idleskip.cpp): the 68k instructions run in one call, without the register reads in them (custom)
  *   copper   the copper (update_copper): the 2-clock stepping and the instruction decoding, without the register writes below
  *   copwr    the register writes the copper performs (custom_wput_1 from perform_copper_write: colour changes, BPLCON..., decide_line they cause)
  *   blitter  the blitter (do_blitter, blitter_handler, blitter_do_partial; with "Blitter: immediate" the whole blit)

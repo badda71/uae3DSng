@@ -4701,18 +4701,56 @@ uae_u32 REGPARAM2 custom_bget (uaecptr addr)
     return (custom_wget_1 (addr & 0xfffe) >> (addr & 1 ? 0 : 8)) & 0xFF;
 }
 
-/* For the skipping of 68k wait loops (m68k/idleskip.cpp): what a byte read of DMACONR, INTENAR or INTREQR returns, without anything else
- * a read does (they only depend on what the events change, not on the time); -1 for every other register */
-int custom_idle_peek (unsigned addr)
+/* For the skipping of 68k wait loops (m68k/idleskip.cpp): what a read of DMACONR, INTENAR or INTREQR gives (a byte read: size 1, a word read at an
+ * even address: size 2), without anything else a read does (they only depend on what the events change, not on the time); -1 for every other
+ * register and size. A word read also brings the copper up to date (custom_wget(), a byte read does not): custom_word_idle() below. */
+int custom_idle_peek (unsigned addr, unsigned size)
 {
     uae_u16 v;
+    if (size == 2 ? (addr & 1) != 0 : size != 1)
+	return -1;
     switch (addr & 0x1FE) {
      case 0x002: v = DMACONR (); break;
      case 0x01C: v = INTENAR (); break;
      case 0x01E: v = INTREQR (); break;
      default: return -1;
     }
-    return (v >> (addr & 1 ? 0 : 8)) & 0xFF;
+    return size == 2 ? v : (v >> (addr & 1 ? 0 : 8)) & 0xFF;
+}
+
+/* Does sync_copper_with_cpu() do anything when it is called for the same hpos again (and a register of these types)? It does nothing the second
+ * time: update_copper() does nothing when it is called again for the same hpos (it has gone up to there before), and the copper event is either
+ * taken off by the first call (and, if predict_copper() put it back, it is there for the same time again), or it was not necessary for this register
+ * (FAST_COPPER: the hpos is before the first place where the copper writes something, or it writes no register of this type). 0 when the call
+ * would take the copper event off and schedule it again from the time as it is now (the copper event is active, and it is at the end of the line
+ * or at or after the first place where the copper writes a register that the read depends on). */
+static int copper_sync_idle (unsigned types)
+{
+    if (eventtab[ev_copper].active) {
+#ifdef FAST_COPPER
+	int hpos = current_hpos ();
+	if (hpos == maxhpos || (hpos >= (int) cop_state.first_sync && ((cop_state.regtypes_modified & types) != 0)))
+	    return 0;
+#else
+	return 0;
+#endif
+    }
+    return 1;
+}
+
+/* For the skipping of waits for DMACONR (regs bit 0), INTENAR (bit 1) and INTREQR (bit 2) read as words (m68k/idleskip.cpp): the 68k has just done
+ * such a read, inside this chunk of 68k time where the time stands still for the 68k. Is a repeated read nothing more than a read? (see above) */
+int custom_word_idle (unsigned regs)
+{
+#ifdef FAST_COPPER
+    unsigned types = 0;
+    if (regs & 1) types |= regtypes[0x002];
+    if (regs & 2) types |= regtypes[0x01C];
+    if (regs & 4) types |= regtypes[0x01E];
+    return copper_sync_idle (types);
+#else
+    return copper_sync_idle (0);
+#endif
 }
 
 /* For the skipping of beam waits (m68k/idleskip.cpp): a loop that does nothing but read VPOSR and VHPOSR. Inside a chunk of 68k time the time
@@ -4726,16 +4764,13 @@ int custom_idle_peek (unsigned addr)
  * the same hpos (it has gone up to there before). */
 unsigned custom_beam_room (void)
 {
-    if (eventtab[ev_copper].active) {
 #ifdef FAST_COPPER
-	int hpos = current_hpos ();
-	if (hpos == maxhpos || (hpos >= (int) cop_state.first_sync
-		&& ((cop_state.regtypes_modified & (regtypes[0x004] | regtypes[0x006])) != 0)))
-	    return 0;
+    if (!copper_sync_idle (regtypes[0x004] | regtypes[0x006]))
+	return 0;
 #else
+    if (!copper_sync_idle (0))
 	return 0;
 #endif
-    }
     {
 	extern int kickstart;
 	if (kickstart == 3 || kickstart == 4)
