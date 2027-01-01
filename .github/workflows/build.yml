@@ -69,9 +69,9 @@ jobs:
         if: matrix.variant == 'pgo-use'
         run: |
           # a function that differs from the training build loses its profile (a few are expected: the code of the training build)
-          grep -E 'Wmissing-profile|Wcoverage-mismatch' build.log > profile-warnings.txt || true
+          grep -E '(missing-profile|coverage-mismatch|coverage-invalid)\]' build.log > profile-warnings.txt || true
           echo "profile warnings: $(wc -l < profile-warnings.txt)"; cat profile-warnings.txt
-          if grep -E '(famec|custom|drawing)\.gcda.*Wmissing-profile' profile-warnings.txt; then echo "::error::no profile for a hot file"; exit 1; fi
+          if grep -E '/(famec|custom|drawing)\.(cpp|gcda)' profile-warnings.txt; then echo "::error::a hot file lost its profile"; exit 1; fi
 
       - name: Upload log and artifacts
         if: always()

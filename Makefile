@@ -162,7 +162,8 @@ ifeq ($(strip $(PGO)),generate)
 	CORE_FLAVOR := $(CORE_FLAVOR)+pgo-training
 else ifeq ($(strip $(PGO)),use)
 	# partial-training: code the training never ran is optimized as usual instead of for size; correction: two cores count without locks
-	PGO_CFLAGS := -fprofile-use -fno-profile-values -fprofile-partial-training -fprofile-correction
+	# a function that differs from the training build only loses its profile; GCC 16 makes that an error by default
+	PGO_CFLAGS := -fprofile-use -fno-profile-values -fprofile-partial-training -fprofile-correction -Wno-error=coverage-mismatch
 	PGO_LDFLAGS := -fprofile-use -fno-profile-values
 	CORE_FLAVOR := $(CORE_FLAVOR)+pgo
 	# shown in the menu title, to tell the build apart from a plain release

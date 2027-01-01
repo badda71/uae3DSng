@@ -77,7 +77,8 @@ misbehaves where the dev build does not (LTO can expose latent bugs, e.g. two fi
 reports those as `-Wlto-type-mismatch` / `-Wodr` in the link step). The static library `UAE3DS_SDL` is built without it.
 
 **Profile-guided optimization (experiment, off by default, effect not measured).** Two steps, `make clean` before each, same sources and
-toolchain for both (a changed function loses its profile, `-Wcoverage-mismatch`):
+toolchain for both (a changed function loses its profile, `-Wcoverage-mismatch`, which is kept a warning; expected for the two quit
+functions that write the profile in the training build):
 1. `make release PGO=generate` (CI artifact `uae3DSng-pgo-train`, menu title "PGO training"): play the games in one session, then choose
    Quit in the menu. It writes `sdmc:/3ds/uae3DSng/uae3DSng.pgo` (`src/3ds/pgo3ds.cpp`) before shutting down and shows the result in a
    box. A second session overwrites the file. The build is slower.
