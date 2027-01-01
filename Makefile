@@ -144,36 +144,6 @@ ifneq ($(filter-out 0,$(strip $(LTO))),)
 endif
 endif
 
-# PGO: profile-guided optimization, in two steps (`make clean` before each; both with the same sources and the same toolchain):
-#  PGO=generate  training build: counts how often each branch runs and writes sdmc:/3ds/uae3DSng/uae3DSng.pgo when the app is quit
-#                (src/3ds/pgo3ds.cpp). Clearly slower than a normal build.
-#  PGO=use       optimizes with the profile in pgo/*.gcda, which `tools/pgo_unpack.py uae3DSng.pgo` makes from that file.
-# Release builds only; off by default. Value profiling stays off (-fno-profile-values): its library code is prebuilt without -mtp=soft,
-# reads the thread pointer register and crashed the New 3DS (data abort on the drawing thread).
-PGO_CFLAGS :=
-PGO_LDFLAGS :=
-VERSION3DS_SUFFIX :=
-ifeq ($(MAKECMDGOALS),release)
-ifneq ($(strip $(PGO)),)
-ifeq ($(strip $(PGO)),generate)
-	PGO_CFLAGS := -fprofile-generate -fno-profile-values -fprofile-info-section=pgo_info
-	PGO_LDFLAGS := -fprofile-generate -fno-profile-values
-	UAE_DEFS += -DPGO_GENERATE3DS
-	CORE_FLAVOR := $(CORE_FLAVOR)+pgo-training
-else ifeq ($(strip $(PGO)),use)
-	# partial-training: code the training never ran is optimized as usual instead of for size; correction: two cores count without locks
-	# a function that differs from the training build only loses its profile; GCC 16 makes that an error by default
-	PGO_CFLAGS := -fprofile-use -fno-profile-values -fprofile-partial-training -fprofile-correction -Wno-error=coverage-mismatch
-	PGO_LDFLAGS := -fprofile-use -fno-profile-values
-	CORE_FLAVOR := $(CORE_FLAVOR)+pgo
-	# shown in the menu title, to tell the build apart from a plain release
-	VERSION3DS_SUFFIX := -PGO
-else
-$(error PGO must be generate or use)
-endif
-endif
-endif
-
 # Diagnostics (log file on the SD card, crash dumps, speed lines, AllocMem trace, ... see DEBUG_CHANGES.md) are compiled in
 # when DIAG3DS is defined: always in the dev build (`make`), and in `make release DIAG=1` (optimized, for bug reports).
 # A plain `make release` is the clean release build: none of that code is built. Run `make clean` when you switch.
@@ -195,15 +165,13 @@ endif
 QUIET_WARNINGS := -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-label \
 	-Wno-misleading-indentation -Wno-parentheses -Wno-comment -Wno-address -Wno-int-in-bool-context
 
-COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(LTO_CFLAGS) $(PGO_CFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)$(VERSION3DS_SUFFIX)\" $(UAE_DEFS) $(DIAG_DEFS)
+COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(LTO_CFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)\" $(UAE_DEFS) $(DIAG_DEFS)
 
 CFLAGS		:= $(COMMON_CFLAGS) -std=gnu11 -Wno-discarded-qualifiers
 CXXFLAGS	:= $(COMMON_CFLAGS) -fno-rtti -std=gnu++11
-# the code that writes the profile is not profiled itself
-pgo3ds.opp: CXXFLAGS := $(filter-out -fprofile%,$(CXXFLAGS))
 
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) $(LTO_LDFLAGS) $(PGO_LDFLAGS) -Wl,-Map,$(notdir $*.map)
+LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) $(LTO_LDFLAGS) -Wl,-Map,$(notdir $*.map)
 
 SUBLIBS		:=  UAE3DS_SDL
 
@@ -367,7 +335,6 @@ release: all
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
 	@echo building $(APP_TITLE)
 	@$(if $(filter release,$(MAKECMDGOALS)),$(if $(strip $(DIAG)),echo "*** NOTE: diagnostics build (DIAG=1) - log file and crash dumps are built in; this is not the clean release.",:),echo "*** NOTE: this is NOT a release build (-O0 -ggdb, about 2-3x slower, diagnostics built in). Use 'make release' (run 'make clean' first if you built without it before).")
-	@$(if $(filter use,$(PGO)),cp $(TOPDIR)/pgo/*.gcda $(BUILD)/,:)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile $(MAKECMDGOALS)
 
 $(BUILD):
