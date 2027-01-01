@@ -2,11 +2,12 @@
 # (make -k keeps going after the first error) and link the ELF. The .cia/.smdh steps need bannertool and
 # makerom, which are not in the image, so they are expected to fail at the very end and are ignored here.
 #
-# Three variants are built (in parallel, as separate artifacts):
+# Four variants are built (in parallel, as separate artifacts):
 #   release      `make release`          clean, optimized, none of the diagnostics code (what users get)
 #   diagnostics  `make release DIAG=1`   optimized, with the log file / crash dumps / speed lines built in (for bug reports)
 #   pgo-train    `make release PGO=generate`  training build for profile-guided optimization (see PORTING.md; experiment)
-# Both are built the way a release is: the 68k core (famec.cpp) with -Os (Makefile CORE_OPT), the picture drawn on a second core of a
+#   pgo-use      `make release PGO=use`       release optimized with the profile in pgo/ (experiment)
+# All are built the way a release is: the 68k core (famec.cpp) with -Os (Makefile CORE_OPT), the picture drawn on a second core of a
 # New 3DS (Makefile DRAWTHREAD) and link-time optimization (Makefile LTO), all on by default.
 # `make release LTO=0` / `DRAWTHREAD=0` / `OPT=-O2` / `CORE_OPT=-O3` build the alternatives locally.
 name: build
@@ -28,6 +29,8 @@ jobs:
             make_args: release DIAG=1
           - variant: pgo-train
             make_args: release PGO=generate
+          - variant: pgo-use
+            make_args: release PGO=use
     defaults:
       run:
         shell: bash
@@ -61,6 +64,14 @@ jobs:
           "$bin-objdump" -d uae3DSng.elf | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } /mrc.*cr13, cr0, [{]3[}]/ { print f }' | sort -u > tp.txt
           echo "functions that read the thread pointer register:"; cat tp.txt
           if grep -q gcov tp.txt; then echo "::error::libgcov code reads the thread pointer register"; exit 1; fi
+
+      - name: Check that the profile was used
+        if: matrix.variant == 'pgo-use'
+        run: |
+          # a function that differs from the training build loses its profile (a few are expected: the code of the training build)
+          grep -E 'Wmissing-profile|Wcoverage-mismatch' build.log > profile-warnings.txt || true
+          echo "profile warnings: $(wc -l < profile-warnings.txt)"; cat profile-warnings.txt
+          if grep -E '(famec|custom|drawing)\.gcda.*Wmissing-profile' profile-warnings.txt; then echo "::error::no profile for a hot file"; exit 1; fi
 
       - name: Upload log and artifacts
         if: always()

@@ -81,7 +81,8 @@ toolchain for both (a changed function loses its profile, `-Wcoverage-mismatch`)
 1. `make release PGO=generate` (CI artifact `uae3DSng-pgo-train`, menu title "PGO training"): play the games in one session, then choose
    Quit in the menu. It writes `sdmc:/3ds/uae3DSng/uae3DSng.pgo` (`src/3ds/pgo3ds.cpp`) before shutting down and shows the result in a
    box. A second session overwrites the file. The build is slower.
-2. `python3 tools/pgo_unpack.py uae3DSng.pgo` puts the `.gcda` files into `pgo/`; `make release PGO=use` optimizes with them.
+2. `python3 tools/pgo_unpack.py uae3DSng.pgo` puts the `.gcda` files into `pgo/`; `make release PGO=use` optimizes with them (menu
+   title with the version suffix `-PGO`). The profile in `pgo/` is committed, so CI builds this too (artifact `uae3DSng-pgo-use`).
 
 There are no profile files on the device: the counters sit in their own section (`-fprofile-info-section`) and are serialised with
 `__gcov_info_to_gcda`. `-fprofile-partial-training` keeps code that the training never ran optimized as usual rather than for size.

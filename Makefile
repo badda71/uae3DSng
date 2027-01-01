@@ -152,6 +152,7 @@ endif
 # reads the thread pointer register and crashed the New 3DS (data abort on the drawing thread).
 PGO_CFLAGS :=
 PGO_LDFLAGS :=
+VERSION3DS_SUFFIX :=
 ifeq ($(MAKECMDGOALS),release)
 ifneq ($(strip $(PGO)),)
 ifeq ($(strip $(PGO)),generate)
@@ -164,6 +165,8 @@ else ifeq ($(strip $(PGO)),use)
 	PGO_CFLAGS := -fprofile-use -fno-profile-values -fprofile-partial-training -fprofile-correction
 	PGO_LDFLAGS := -fprofile-use -fno-profile-values
 	CORE_FLAVOR := $(CORE_FLAVOR)+pgo
+	# shown in the menu title, to tell the build apart from a plain release
+	VERSION3DS_SUFFIX := -PGO
 else
 $(error PGO must be generate or use)
 endif
@@ -191,7 +194,7 @@ endif
 QUIET_WARNINGS := -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-label \
 	-Wno-misleading-indentation -Wno-parentheses -Wno-comment -Wno-address -Wno-int-in-bool-context
 
-COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(LTO_CFLAGS) $(PGO_CFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)\" $(UAE_DEFS) $(DIAG_DEFS)
+COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(LTO_CFLAGS) $(PGO_CFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)$(VERSION3DS_SUFFIX)\" $(UAE_DEFS) $(DIAG_DEFS)
 
 CFLAGS		:= $(COMMON_CFLAGS) -std=gnu11 -Wno-discarded-qualifiers
 CXXFLAGS	:= $(COMMON_CFLAGS) -fno-rtti -std=gnu++11
