@@ -5,6 +5,10 @@
 #include "uae.h"
 #include "options.h"
 #include "menu.h"
+#ifdef PGO_GENERATE3DS
+#include "pgo3ds.h"
+extern "C" volatile bool app_exiting;   /* SDL 3DS driver: the system is closing the app */
+#endif
 #include "menu_config.h"
 #include "sound.h"
 #include "disk.h"
@@ -99,6 +103,14 @@ void exit_safely(int quit_via_home) {
 	gp2x_stop_sound();
 #endif
     saveAdfDir();	
+#ifdef PGO_GENERATE3DS
+    {   /* write the training profile while the menu can still say how it went */
+        char msg[160];
+        pgo3ds_write(msg, sizeof msg);
+        if (!app_exiting)   /* the box would wait for ever then */
+            menu_box("PGO training", msg, 0);
+    }
+#endif
     
 #if defined(__PSP2__) // NOT __SWITCH__
     //unlock PS Button

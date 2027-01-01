@@ -148,20 +148,21 @@ endif
 #  PGO=generate  training build: counts how often each branch runs and writes sdmc:/3ds/uae3DSng/uae3DSng.pgo when the app is quit
 #                (src/3ds/pgo3ds.cpp). Clearly slower than a normal build.
 #  PGO=use       optimizes with the profile in pgo/*.gcda, which `tools/pgo_unpack.py uae3DSng.pgo` makes from that file.
-# Release builds only; off by default.
+# Release builds only; off by default. Value profiling stays off (-fno-profile-values): its library code is prebuilt without -mtp=soft,
+# reads the thread pointer register and crashed the New 3DS (data abort on the drawing thread).
 PGO_CFLAGS :=
 PGO_LDFLAGS :=
 ifeq ($(MAKECMDGOALS),release)
 ifneq ($(strip $(PGO)),)
 ifeq ($(strip $(PGO)),generate)
-	PGO_CFLAGS := -fprofile-generate -fprofile-info-section=pgo_info
-	PGO_LDFLAGS := -fprofile-generate
+	PGO_CFLAGS := -fprofile-generate -fno-profile-values -fprofile-info-section=pgo_info
+	PGO_LDFLAGS := -fprofile-generate -fno-profile-values
 	UAE_DEFS += -DPGO_GENERATE3DS
 	CORE_FLAVOR := $(CORE_FLAVOR)+pgo-training
 else ifeq ($(strip $(PGO)),use)
 	# partial-training: code the training never ran is optimized as usual instead of for size; correction: two cores count without locks
-	PGO_CFLAGS := -fprofile-use -fprofile-partial-training -fprofile-correction
-	PGO_LDFLAGS := -fprofile-use
+	PGO_CFLAGS := -fprofile-use -fno-profile-values -fprofile-partial-training -fprofile-correction
+	PGO_LDFLAGS := -fprofile-use -fno-profile-values
 	CORE_FLAVOR := $(CORE_FLAVOR)+pgo
 else
 $(error PGO must be generate or use)

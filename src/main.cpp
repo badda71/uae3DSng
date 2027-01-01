@@ -57,6 +57,7 @@ extern SDL_Surface *current_screenshot;
 
 #ifdef __3DS__
 #include "uibottom.h"
+#include "pgo3ds.h"
 #endif
 
 #if defined(__PSP2__) // NOT __SWITCH__
@@ -209,6 +210,12 @@ extern "C" volatile bool app_exiting;   /* SDL 3DS driver: makes the audio/video
 
 void do_leave_program (void)
 {
+#ifdef PGO_GENERATE3DS
+    {
+	char msg[160];   /* first of all: whatever goes wrong while shutting down, the profile is on the card */
+	pgo3ds_write (msg, sizeof msg);
+    }
+#endif
 #ifdef USE_SDL
 #if defined(__PSP2__) || defined(__SWITCH__) || defined(__3DS__) //On Vita, only remove keyboard graphics from memory when quitting the emu
 #ifdef __PSP2__ // NOT __SWITCH__

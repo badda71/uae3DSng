@@ -51,6 +51,17 @@ jobs:
           if [ -f uae3DSng.elf ]; then ls -l uae3DSng.elf uae3DSng.3dsx | tee -a build.log; else echo "NO ELF PRODUCED" | tee -a build.log; fi
           echo "errors: $(grep -cE ' error( |:)|undefined reference|\*\*\* \[' build.log || true)" | tee -a build.log
 
+      - name: Check the training build
+        if: matrix.variant == 'pgo-train'
+        run: |
+          bin="$DEVKITARM/bin/arm-none-eabi"
+          "$bin-readelf" -W -S -l uae3DSng.elf
+          "$bin-nm" -C uae3DSng.elf | grep -E 'pgo_info|pgo3ds|pgo_at_exit|pgo_register|__gcov|__init_array' || true
+          # libgcov comes prebuilt without -mtp=soft: code of it that reads the thread pointer register crashes on the 3DS
+          "$bin-objdump" -d uae3DSng.elf | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } /mrc.*cr13, cr0, [{]3[}]/ { print f }' | sort -u > tp.txt
+          echo "functions that read the thread pointer register:"; cat tp.txt
+          if grep -q gcov tp.txt; then echo "::error::libgcov code reads the thread pointer register"; exit 1; fi
+
       - name: Upload log and artifacts
         if: always()
         uses: actions/upload-artifact@v4

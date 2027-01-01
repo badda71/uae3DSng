@@ -6,9 +6,11 @@
  * In every other build this file is empty. */
 #ifdef PGO_GENERATE3DS
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "pgo3ds.h"
 
 extern "C" {
 #include <gcov.h>   /* has no C++ guard of its own */
@@ -58,33 +60,61 @@ static void *pgo_alloc (unsigned n, void *arg)
 	return malloc (n);   /* the app is ending, nothing is freed */
 }
 
-static void pgo_write (void)
+void pgo3ds_write (char *msg, size_t size)
 {
-	FILE *f = fopen (PGO_FILE, "wb");
-	if (!f)
+	static bool done = false;
+	if (done) {
+		snprintf (msg, size, "The profile is already written.");
 		return;
+	}
+	FILE *f = fopen (PGO_FILE, "wb");
+	if (!f) {
+		snprintf (msg, size, "Profile NOT written: cannot create the file (%s).", strerror (errno));
+		return;
+	}
 	PgoUnit u = { "", NULL, 0, 0, false };
 	unsigned count = 0;
+	unsigned long total = 0;
 	const struct gcov_info *const *p = __start_pgo_info;
 	__asm__ ("" : "+r" (p));   /* the compiler must not reason about where the two symbols are */
 
 	fputs ("UAEPGO1\n", f);
+	fflush (f);   /* flushed part by part: after a crash the file shows how far it got */
 	for (; p != __stop_pgo_info && !u.failed; ++p) {
 		u.len = 0;
 		__gcov_info_to_gcda (*p, pgo_name, pgo_data, pgo_alloc, &u);
 		fprintf (f, "%s %u\n", u.name, (unsigned) u.len);
 		fwrite (u.data, 1, u.len, f);
+		fflush (f);
+		total += u.len;
 		count++;
 	}
 	if (!u.failed)
 		fprintf (f, "END %u\n", count);   /* without this line the unpacker rejects the file */
-	fclose (f);
+	bool bad = ferror (f) != 0;
+	if (fclose (f))
+		bad = true;
 	free (u.data);
+
+	if (u.failed)
+		snprintf (msg, size, "Profile NOT complete: out of memory after %u parts.", count);
+	else if (bad)
+		snprintf (msg, size, "Profile NOT complete: writing the file failed.");
+	else {
+		done = true;
+		snprintf (msg, size, "Profile written: %u parts, %lu KB, in /3ds/uae3DSng/uae3DSng.pgo", count, (total + 1023) / 1024);
+	}
 }
 
-/* atexit() covers both ways out: exit() from the menu and the return from main() */
+static void pgo_at_exit (void)
+{
+	char msg[160];
+	pgo3ds_write (msg, sizeof msg);
+}
+
+/* do_leave_program() writes the profile before it shuts anything down; atexit() is for the ways out that do not pass there */
 static struct PgoRegister {
-	PgoRegister () { atexit (pgo_write); }
+	PgoRegister () { atexit (pgo_at_exit); }
 } pgo_register;
 
 #endif

@@ -78,12 +78,16 @@ reports those as `-Wlto-type-mismatch` / `-Wodr` in the link step). The static l
 
 **Profile-guided optimization (experiment, off by default, effect not measured).** Two steps, `make clean` before each, same sources and
 toolchain for both (a changed function loses its profile, `-Wcoverage-mismatch`):
-1. `make release PGO=generate` (CI artifact `uae3DSng-pgo-train`): play the games in one session, then quit the app normally. It writes
-   `sdmc:/3ds/uae3DSng/uae3DSng.pgo` on the way out (`src/3ds/pgo3ds.cpp`). A second session overwrites the file. The build is slower.
+1. `make release PGO=generate` (CI artifact `uae3DSng-pgo-train`, menu title "PGO training"): play the games in one session, then choose
+   Quit in the menu. It writes `sdmc:/3ds/uae3DSng/uae3DSng.pgo` (`src/3ds/pgo3ds.cpp`) before shutting down and shows the result in a
+   box. A second session overwrites the file. The build is slower.
 2. `python3 tools/pgo_unpack.py uae3DSng.pgo` puts the `.gcda` files into `pgo/`; `make release PGO=use` optimizes with them.
 
 There are no profile files on the device: the counters sit in their own section (`-fprofile-info-section`) and are serialised with
 `__gcov_info_to_gcda`. `-fprofile-partial-training` keeps code that the training never ran optimized as usual rather than for size.
+Value profiling is off (`-fno-profile-values`): the first training build crashed on the New 3DS with a data abort on the drawing thread.
+The dump shows an access through the hardware thread pointer register: devkitARM's `libgcov` is not built with `-mtp=soft`, and its
+indirect-call profiler keeps thread-local data (identified from the code and arguments at the crash address, not from symbols).
 
 ## Verification
 
