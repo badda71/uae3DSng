@@ -10,7 +10,7 @@ Tested on a New 3DS (floppy and WHDLoad games run at full speed). **Not tested o
 Build (devkitARM + libctru + the portlibs below; on Windows use the devkitPro MSYS2 shell):
 
     pacman -S --needed 3ds-dev 3ds-sdl_image 3ds-sdl_gfx 3ds-libpng 3ds-zlib 3ds-libjpeg-turbo
-    make release            # clean release build (-O3); builds UAE3DS_SDL first
+    make release            # clean release build (-O3, link-time optimization; LTO=0 turns that off); builds UAE3DS_SDL first
     make release DIAG=1     # optimized, with the log file / crash dumps built in (for bug reports)
     # `make` alone is the dev build: -O0, diagnostics included. Run `make clean` when you switch.
 

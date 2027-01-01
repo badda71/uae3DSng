@@ -129,6 +129,21 @@ ifneq ($(filter-out 0,$(strip $(DRAWTHREAD))),)
 	CORE_FLAVOR := $(CORE_FLAVOR)+drawthread
 endif
 
+# LTO: link-time optimization of the whole program (-flto), so the compiler can also inline and optimize across source files. On by
+# default in release builds; `make release LTO=0` (or `LTO=` empty) builds without it. Each source file keeps its own optimization
+# level (famec.cpp stays at CORE_OPT). The dev build (`make`) never uses it. `make clean` when you switch.
+LTO_CFLAGS :=
+LTO_LDFLAGS :=
+ifeq ($(MAKECMDGOALS),release)
+LTO ?= 1
+ifneq ($(filter-out 0,$(strip $(LTO))),)
+	LTO_CFLAGS := -flto=auto
+	# with LTO the code is generated in the link step, so that step gets the code generation options of the compile step again
+	LTO_LDFLAGS = $(LTO_CFLAGS) $(OPT) -mword-relocations -ffunction-sections -fdata-sections -fomit-frame-pointer -ffast-math -fno-exceptions
+	CORE_FLAVOR := $(CORE_FLAVOR)+lto
+endif
+endif
+
 # Diagnostics (log file on the SD card, crash dumps, speed lines, AllocMem trace, ... see DEBUG_CHANGES.md) are compiled in
 # when DIAG3DS is defined: always in the dev build (`make`), and in `make release DIAG=1` (optimized, for bug reports).
 # A plain `make release` is the clean release build: none of that code is built. Run `make clean` when you switch.
@@ -150,13 +165,13 @@ endif
 QUIET_WARNINGS := -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-label \
 	-Wno-misleading-indentation -Wno-parentheses -Wno-comment -Wno-address -Wno-int-in-bool-context
 
-COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)\" $(UAE_DEFS) $(DIAG_DEFS)
+COMMON_CFLAGS := -fpermissive -Wno-write-strings -fdata-sections -Wno-sign-compare -fno-exceptions -Wall -Wno-format -Wno-switch $(QUIET_WARNINGS) -mword-relocations -fomit-frame-pointer -ffunction-sections -ffast-math $(ARCH) $(MORECFLAGS) $(LTO_CFLAGS) $(INCLUDE) -DARM11 -D_3DS -D__3DS__ -DVERSION3DS=\"$(VERSION)\" $(UAE_DEFS) $(DIAG_DEFS)
 
 CFLAGS		:= $(COMMON_CFLAGS) -std=gnu11 -Wno-discarded-qualifiers
 CXXFLAGS	:= $(COMMON_CFLAGS) -fno-rtti -std=gnu++11
 
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LDFLAGS		=	-specs=3dsx.specs -g $(ARCH) $(LTO_LDFLAGS) -Wl,-Map,$(notdir $*.map)
 
 SUBLIBS		:=  UAE3DS_SDL
 

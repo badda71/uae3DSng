@@ -71,6 +71,11 @@ Three kinds of build (run `make clean` when switching): `make release` = the cle
 optimized with the diagnostics (log file, crash dumps, speed lines; for bug reports), `make` = the dev build (-O0 -ggdb, diagnostics included).
 See "Release and diagnostics builds" below.
 
+Release builds (with and without `DIAG=1`) use link-time optimization (`-flto`, Makefile `LTO`, default 1). The speed effect has not been
+measured on the device; `make release LTO=0` builds without it for a comparison, and is also the first thing to try if a release build
+misbehaves where the dev build does not (LTO can expose latent bugs, e.g. two files declaring the same symbol with different types; GCC
+reports those as `-Wlto-type-mismatch` / `-Wodr` in the link step). The static library `UAE3DS_SDL` is built without it.
+
 ## Verification
 
 **CI build (GitHub Actions, `.github/workflows/build.yml`)**: `devkitpro/devkitarm` container
